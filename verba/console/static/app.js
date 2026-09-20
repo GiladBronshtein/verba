@@ -1129,13 +1129,13 @@ async function drawFindings(m) {
   await drawSurvey(inner);
   await drawNotes(inner);
   await drawTidy(inner);
+  // "Ask the writer about everything unwritten" is gone with the other
+  // fragments: the run does the sweep in its own loop, and a button that does
+  // one of the run's thirteen steps only exists to be chosen instead of it.
   const bulk = el('div', 'row');
-  const sweepAll = el('button', 'act',
-    icon('edit') + 'Ask the writer about everything unwritten');
-  sweepAll.onclick = () => runJob('/api/sweep', {}, 'review');
   const relint = el('button', 'act', icon('refresh') + 'Check again');
   relint.onclick = () => drawFindings(holder());
-  bulk.append(sweepAll, relint);
+  bulk.append(relint);
   inner.append(bulk);
   more.append(inner);
   m.append(more);
@@ -1164,26 +1164,23 @@ async function drawSurvey(m) {
   cell('stale', s.stale, s.stale ? 'warn' : 'good');
   p.append(strip);
 
-  const row = el('div', 'row');
-  if (s.answerable_now) {
-    const b = el('button', 'act primary', icon('edit') +
-      `Finish ${s.answerable_now} section(s) from what is already captured`);
-    b.onclick = () => runJob('/api/sweep', {}, 'review');
-    row.append(b);
-  }
+  // A readout, and no buttons. This panel used to offer two more runs: finish
+  // the sections the last capture can already answer, and crawl only the
+  // screens a survey thought were worth it. Both are fragments of the one run,
+  // and the second is the survey guess itself, offered as a button after the
+  // engine had already recorded that trusting the guess was the bug. Three
+  // partial runs and one whole one, all on the same page, is the interface
+  // asking which half of the job to do, and that is not a question anyone can
+  // answer before the job is done.
+  //
+  // The numbers stay, because knowing what is unwritten and where the pictures
+  // are missing is worth knowing. What to do about it is not a choice.
   const n = (s.screens_worth_crawling || []).length;
-  if (n) {
-    const c = el('button', 'act', icon('camera') +
-      `Crawl the ${n} screen(s) that would tell us something new`);
-    c.title = s.screens_worth_crawling.join(', ');
-    c.onclick = () => runCapture(s.screens_worth_crawling, null);
-    row.append(c);
-  }
-  p.append(row);
   p.append(el('div', 'muted', n
-    ? `A full crawl would visit every screen. These ${n} are the ones with a `
-      + `gap behind them: ${esc(s.screens_worth_crawling.join(', '))}.`
-    : 'No crawl would tell us anything the last one did not.'));
+    ? `The run photographs every screen. These ${n} are the ones with a gap `
+      + `behind them today: ${esc(s.screens_worth_crawling.join(', '))}.`
+    : 'Nothing here is waiting on a crawl. The run re-photographs anyway, '
+      + 'because that is how it finds out whether the product moved.'));
   m.append(p);
 }
 
@@ -2619,16 +2616,19 @@ function drawQueue(m) {
   const gaps = S.proposals?.proposals || [];
   m.append(el('div', 'muted', S.capture.run
     ? `Differences between capture ${esc(S.capture.run)} and the document.`
-    : 'No capture yet. Run one from Overview to populate this queue.'));
+    : 'Nothing has been photographed yet. The run fills this queue.'));
 
+  // One button, where there were three: capture everything, review the crawl,
+  // recheck drift. They are the first three steps of the run, in order, and
+  // offering them separately meant the page's own sequence was something a
+  // person had to know and carry out by hand. The run does all three and the
+  // ten after them, and stops when a round changes nothing.
   const bar = el('div', 'row'); bar.style.margin = '14px 0';
-  const rc = el('button', 'act primary', 'Capture everything'); rc.onclick = () => runCapture(null);
-  const sw = el('button', 'act', 'Review the crawl');
-  sw.title = 'Look for pictures that moved on and descriptions the crawl can now answer';
-  sw.onclick = () => runJob('/api/sweep', {}, 'review');
-  const rd = el('button', 'act', 'Recheck drift');
-  rd.onclick = () => runJob('/api/drift/run', {}, 'drift');
-  bar.append(rc, sw, rd); m.append(bar);
+  const go = el('button', 'act primary', icon('sparkle') + 'Run everything');
+  go.title = 'Photograph every screen, reconcile what moved, and keep going ' +
+             'until a round changes nothing.';
+  go.onclick = runEverything;
+  bar.append(go); m.append(bar);
 
   if (gaps.length) {
     const g = el('div', 'panel accent');

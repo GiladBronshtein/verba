@@ -683,10 +683,28 @@ def t_one_run_that_does_everything():
        "the console still offers the run that guesses whether to look")
 
     # every way in reaches it, including the one that used to be buried
-    ok(js.count("runEverything") >= 5,
+    ok(js.count("runEverything") >= 7,
        "some button still starts a different run, or reaches none")
     ok("Fix what can be fixed" not in js and "Apply what can be applied" not in js,
        "a button still describes itself as doing less than everything")
+
+    # and no fragment of the run is offered beside it. There were five: finish
+    # what the last capture can answer, crawl the screens a survey picked, ask
+    # the writer about everything unwritten, capture everything, recheck drift.
+    # Each is one of the run's own steps, and a step offered as a button exists
+    # to be pressed instead of the run that contains it.
+    # Comments are allowed to name what was removed, and this file's comments
+    # do, at length. Only what the browser runs counts.
+    code = "\n".join(ln for ln in js.splitlines()
+                     if not ln.lstrip().startswith(("//", "*", "/*")))
+    for gone in ("Finish ${s.answerable_now}", "Crawl the ${n} screen",
+                 "everything unwritten", "'Capture everything'", "'Recheck drift'",
+                 "'Review the crawl'"):
+        ok(gone not in code, f"a fragment of the run is still its own button: {gone}")
+    ok("runJob('/api/sweep', {}" not in code,
+       "the whole-document sweep is still startable on its own")
+    ok("runJob('/api/drift/run'" not in code,
+       "the drift recheck is still startable on its own")
 
     # and the ceiling is sized from the document, not from a constant
     bud = (ROOT / "verba" / "budget.py").read_text(encoding="utf-8")

@@ -322,7 +322,7 @@ def _rewrite(sec, node, why: str, root: Path, emit):
     says which, so the person reads a reason rather than a shrug.
     """
     from .console import assist
-    from .invariants import FLOOR, FIGURE, FENCE, NOTE
+    from .invariants import FENCE, FIGURE, FLOOR, NOTE
     from .model import parse_section
 
     before = sec.path.read_text(encoding="utf-8")
