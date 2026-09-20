@@ -52,7 +52,7 @@ h1{font-size:27px;color:var(--navy);border-bottom:3px solid var(--blue);
 h2{font-size:19px;color:var(--blue);margin:34px 0 10px}
 h3{font-size:16px;color:var(--navy);margin:26px 0 8px}
 h4{font-size:13.5px;color:var(--blue);margin:20px 0 6px;text-transform:none}
-p{margin:9px 0}
+p{margin:9px 0;text-align:$ALIGN;hyphens:$HYPH;-webkit-hyphens:$HYPH}
 ul{margin:8px 0;padding-left:22px} li{margin:3px 0}
 img.shot{max-width:100%;border:1px solid var(--border);border-radius:8px;display:block;margin:14px auto}
 .detail{margin:10px 0}
@@ -119,11 +119,14 @@ def _b64(path: Path) -> str:
     return base64.b64encode(Path(path).read_bytes()).decode()
 
 
-def themed_css(theme, css: str = None) -> str:
-    """The stylesheet with this project's palette substituted in.
+def themed_css(theme, css: str = None, text=None) -> str:
+    """The stylesheet with this project's palette and text setting substituted in.
 
     The colours were literals here, which is why every document this engine
     built came out in one company's brand no matter whose product it described.
+    Alignment was not even a literal: the preview simply had no opinion, so a
+    document set justified showed ragged right here and justified in both of
+    the outputs it is a preview of.
     """
     out = CSS if css is None else css
     for token, value in (("$NAVY", theme.navy_deep), ("$BLUE", theme.brand_blue),
@@ -132,7 +135,8 @@ def themed_css(theme, css: str = None) -> str:
                          ("$RED", theme.red_err), ("$GREEN", theme.green_ok),
                          ("$AMBER", theme.amber), ("$HERO", theme.navy_hero)):
         out = out.replace(token, f"#{value}")
-    return out
+    out = out.replace("$ALIGN", text.css_align if text else "left")
+    return out.replace("$HYPH", text.css_hyphens if text else "manual")
 
 
 class HtmlRenderer:
@@ -148,6 +152,8 @@ class HtmlRenderer:
         # The project's own theme. There is no default product any more, so
         # there is no default palette either.
         self.theme = Theme.load(getattr(project, "root", "."))
+        from ..typography import Typography
+        self.text = Typography.load(getattr(project, "root", ".")).text
         self.drift = drift_report.by_section() if drift_report else {}
         self.embed = embed_images
         self.asset_out: Path | None = None
@@ -276,7 +282,7 @@ class HtmlRenderer:
     def _page(self, title: str, nav: str, main: str) -> str:
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width,initial-scale=1">'
-                f'<title>{_esc(title)}</title><style>{themed_css(self.theme)}</style></head><body>'
+                f'<title>{_esc(title)}</title><style>{themed_css(self.theme, text=self.text)}</style></head><body>'
                 f'<div class="wrap"><nav><h2>Contents</h2>{nav}</nav>'
                 f'<main>{main}</main></div></body></html>')
 

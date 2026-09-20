@@ -154,6 +154,14 @@ class DocxRenderer:
         # renderer had A4 at 25mm written into it while the PDF took 18mm from
         # content/typography.yaml, and nothing said which one was the document.
         self.page = typo.page
+        # How body text is set, from the same registry the PDF reads. This was
+        # the one part of that registry the DOCX did not read: `body()` had
+        # JUSTIFY written into it, so a person who set `align: left` got a
+        # left-aligned PDF and a justified Word file, and the Word file is what
+        # ships. It is the same fault the page size had, and the reason the
+        # page size was moved here in the first place: a setting that moves
+        # nothing is worse than no setting at all.
+        self.text = typo.text
         self.t = replace(theme, font=face.docx)
         self.doc = Document()
         self.used_images: dict[str, str] = {}      # asset -> first section that used it
@@ -263,7 +271,9 @@ class DocxRenderer:
     def body(self, text, keep=False):
         p = self.doc.add_paragraph()
         style_run(p.add_run(text), self.t.size_body, color=self.t.navy_deep)
-        p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        p.alignment = (WD_ALIGN_PARAGRAPH.JUSTIFY
+                       if self.text.css_align == "justify"
+                       else WD_ALIGN_PARAGRAPH.LEFT)
         p.paragraph_format.keep_with_next = keep
         return p
 

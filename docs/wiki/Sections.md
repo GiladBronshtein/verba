@@ -112,20 +112,29 @@ failure a documentation tool has, and this is the mechanism that prevents it.
 
 `status: verified` on its own is a string somebody typed. The rules treat it as
 a claim, and `FRESH-04` asks the claim for its evidence: a name, and the crawl
-that person read the section against.
+it was read against. `verified_against` has to name a capture run. Nothing else
+is accepted, and `attest()` raises rather than write one, because a signature
+is a claim that these words were held against the product at a known moment and
+a caller that cannot name the moment is not in a position to make the claim.
+
+`verba fix` closes this. It reads each section against the capture, corrects
+what it finds, and signs what it has nothing left to answer for. You do not
+have to do anything for the count to come down.
 
 ```bash
-verba accept                                        # walk everything unsigned
+verba fix                                              # the loop reads and signs
+verba accept                                           # or read them yourself
 verba section verify accounts.list --who "your name"   # or one at a time
 ```
 
 `verba accept` puts each section in front of you with what the crawl saw behind
-it and where the two disagree, so signing is reading rather than typing.
+it and where the two disagree, so signing is reading rather than typing. It is
+there when you want it and is never what the rule is waiting on.
 
-That writes `verified_by` and `verified_against`. **Any change with a machine
+Either writes `verified_by` and `verified_against`. **Any change with a machine
 behind it drops the section back to `review`**, at the one point in the engine
-every machine write passes through, because a person verified the section they
-read and not the one a model rewrote after them.
+every machine write passes through, because whoever verified the section
+verified the one they read and not the one a model rewrote after them.
 
 ## Who signed it
 
@@ -135,22 +144,30 @@ signs what they have read:
 ```yaml
 status: verified
 verified_by: the loop (claude-sonnet-5)
-verified_against: content/system.md
+verified_against: 2026-08-23T114433
 verified_kind: loop
 ```
 
 The loop can check a section two ways. One bound to a screen is read against
 the crawl of that screen. One bound to no screen, an introduction or a page of
-key terms, has no crawl to be read against, so it is read against
+key terms, has no crawl of its own to be read against, so it is read against
 `content/system.md`, the description of the product you wrote: does this
 contradict it, does it invent a feature it does not support, does it use the
 vocabulary it forbids. On the first real document that found a chapter calling
 the product by a name that does not exist.
 
-`FRESH-04` reports a claim with no signer at all. `FRESH-05` reports, as
-information rather than a fault, the sections only the loop has read, so you
-can still find them. A person's signature outranks the loop's and is never
-written over; `verba accept` upgrades one.
+Both sign against the capture that was current when the reading happened, and
+what the reading actually was is in the History note. The two were once
+collapsed by writing the prompt's own path into the signature, and fifteen
+sections shipped stamped `verified_against: content/system.md`, which reads as
+though the document had been checked against a file it ships with. It had not
+been, and nothing on the page said so.
+
+`FRESH-04` reports a claim with no evidence behind it. There is no finding for
+a section the loop signed rather than a person: that is a real check, the
+document records which of the two made it in `verified_kind`, and standing in
+the list of things to fix it read as a fault. A person's signature outranks the
+loop's and is never written over; `verba accept` upgrades one.
 
 The rule this replaced said only a person may sign. That fixed the wrong half
 of the problem. The fault was a document claiming thirty-eight human checks

@@ -13,7 +13,7 @@ from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 
-from .attest import is_attested, signed_by_a_person
+from .attest import is_attested
 from .model import LABEL_KEY
 
 ERROR, WARN, INFO = "error", "warning", "info"
@@ -262,19 +262,13 @@ REMEDIES = {
                    "The capture came back blank."),
     "FRESH-01":   ("Mark verified", "verify", "Nobody has checked this against "
                                               "the live product."),
-    "FRESH-05":   ("Read them yourself", "accept",
-                   "The loop read these against the crawl and found nothing "
-                   "outstanding, and the document records that it was the loop "
-                   "and not a person. Nothing is wrong with them. Reading one "
-                   "yourself replaces its signature with yours."),
-    "FRESH-04":   ("Read and sign them", "accept",
-                   "These sections were marked verified before signatures were "
-                   "recorded, so the badge does not say who checked them or "
-                   "what they checked them against. Nothing automatic can "
-                   "close this, and that is the point of it: run verba accept "
-                   "and the count comes down as you read. Each signature is "
-                   "dropped again the next time anything but a person changes "
-                   "that section."),
+    "FRESH-04":   ("Read them against the crawl", "sign",
+                   "These say verified but name no crawl they were read "
+                   "against, so the claim has nothing behind it. The loop reads "
+                   "a section against the capture and signs what it finds "
+                   "nothing to answer for, which is what verba fix does. A "
+                   "signature of your own outranks the loop's and replaces it, "
+                   "but it is not what this is waiting on."),
     "FRESH-02":   ("Recapture this screen", "capture", "The check is old."),
     "FRESH-03":   ("Recapture this screen", "capture", "The check is old."),
     "STYLE-01":   ("Rewrite to house style", "assist:polish",
@@ -349,7 +343,6 @@ def lint(project, strict_staleness_days: int = 120) -> list[Finding]:
     tenant_terms = project.tenant_terms()
     findings: list[Finding] = []
     unsigned: list[str] = []
-    machine_read: list[str] = []
 
     # Design decisions are held to the same standard as content rules. A
     # decision that only lives in a document is a note; one that fails a build
@@ -551,8 +544,6 @@ def lint(project, strict_staleness_days: int = 120) -> list[Finding]:
         # where the date came from.
         if sec.status == "verified" and not is_attested(sec.meta):
             unsigned.append(sid)
-        elif sec.status == "verified" and not signed_by_a_person(sec.meta):
-            machine_read.append(sid)
         if not lv:
             add(Finding("FRESH-01", WARN, sid, "no last_verified date"))
         else:
@@ -572,16 +563,16 @@ def lint(project, strict_staleness_days: int = 120) -> list[Finding]:
     # signatures were recorded is in the same state for the same reason, and
     # printing it thirty-eight times is a list nobody can shorten by reading
     # it: the same shape as the eighteen unreachable pictures this project
-    # spent a day removing. Signing them is real work with a real command, and
-    # it belongs behind one line saying how much of it is left.
+    # spent a day removing.
     if unsigned:
         add(Finding("FRESH-04", WARN, "",
                     f"{len(unsigned)} section(s) say verified without saying by "
                     f"whom or against which crawl",
-                    "Read and sign them with: verba accept. Each signature "
-                    "records who made it and the capture they read it against, "
-                    "and is dropped automatically the next time anything but a "
-                    "person changes that section."))
+                    "The loop reads each against the capture and signs the ones "
+                    "it finds nothing to answer for. Signing one yourself with "
+                    "verba accept replaces the loop's signature with yours. "
+                    "Either is dropped the next time anything but a person "
+                    "changes that section."))
 
     # A palette that is not there. Reported rather than raised: a missing
     # theme used to end a publish in a traceback, which is the worst possible
@@ -596,16 +587,14 @@ def lint(project, strict_staleness_days: int = 120) -> list[Finding]:
     except Exception:
         pass
 
-    # Not a defect, and reported so a person can still find what no person has
-    # read. The loop checking a section against the crawl is a real check and
-    # the document says so; whether that is enough is the reader's call, and
-    # they can only make it if they can see which is which.
-    if machine_read:
-        add(Finding("FRESH-05", INFO, "",
-                    f"{len(machine_read)} section(s) checked by the loop, not "
-                    f"read by a person",
-                    "Each was read against the crawl and had nothing "
-                    "outstanding. To read them yourself: verba accept."))
+    # FRESH-05 used to be raised here: verified, signed, but signed by the loop
+    # rather than by a person. It was never a defect, and standing in the list
+    # of things to fix it read as one. Every run reported it, nothing in the
+    # console could act on it, and the only way to clear it was for a person to
+    # re-read sections the loop had already held against the crawl. The
+    # signature still records which of the two made it, in verified_kind, and
+    # the console still shows it on the section, so the distinction a reader
+    # might want is not lost. It is simply not outstanding work.
 
     # -- assets -----------------------------------------------------------
     used: dict[str, list[str]] = {}

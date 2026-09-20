@@ -130,3 +130,35 @@ def tug_of_war(rounds: list[dict]) -> list[str]:
             out.append(f"{path} was written by {' and '.join(sorted(set(steps)))} "
                        f"in two rounds running")
     return out
+
+
+def standoffs(states: dict) -> dict:
+    """Sections that have come back to a text they already had.
+
+    `tug_of_war` asks whether two steps wrote one section in two rounds
+    running. That is the cheapest question to ask and not quite the right one:
+    two steps improving the same section twice look exactly like two steps
+    fighting over it. In the last full run every case it reported was the
+    former, and all three were written down and handed to a person as a
+    decision that nobody needed to make.
+
+    A real fight leaves a mark. The rule counter cannot see it, because the
+    count is precisely what the two steps are preserving between them, but a
+    digest can: if a section comes back to a text it already held, some step
+    has undone another step exactly, and no number of further rounds will
+    settle it. If the text never repeats, the steps are converging, however
+    many of them are writing and however often.
+
+    `states` is {section id: [(digest, step name), ...]}, in the order written.
+    Returns {section id: the steps that have been writing it}, for the sections
+    that actually cycled and no others.
+    """
+    out = {}
+    for sid, seen in states.items():
+        marks = [d for d, _ in seen]
+        if not any(marks.count(d) > 1 for d in set(marks)):
+            continue
+        who = sorted({name for _, name in seen})
+        if len(who) > 1:
+            out[sid] = who
+    return out

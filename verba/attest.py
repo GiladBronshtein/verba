@@ -18,6 +18,7 @@ them.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -69,10 +70,29 @@ def latest_capture(root: Path | str) -> str:
     return runs[-1] if runs else ""
 
 
+# A capture run is a directory under capture/, named for the moment the crawl
+# started: 2026-08-23T114433.
+RUN_ID = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{6}$")
+
+
+def is_capture_run(value: str) -> bool:
+    """Is this the name of a crawl, rather than the name of a file?"""
+    return bool(RUN_ID.match(str(value or "").strip()))
+
+
 def is_attested(meta: dict) -> bool:
-    """Does this section's claim carry its evidence?"""
+    """Does this section's claim carry its evidence?
+
+    Evidence means a crawl. An earlier version accepted any non-empty string
+    here, and the loop was passing the path of the prompt it had read the
+    section against. Fifteen sections ended up stamped
+    `verified_against: content/system.md`, which says the words agree with the
+    description of the product somebody wrote, not that they agree with the
+    product. That is a real check and worth doing, but it is not the check this
+    field claims, and a reader has no way to tell the two apart.
+    """
     return bool(str(meta.get("verified_by", "") or "").strip()
-                and str(meta.get("verified_against", "") or "").strip())
+                and is_capture_run(meta.get("verified_against", "")))
 
 
 # Who did the checking. Both are real checks and the difference is worth
@@ -84,6 +104,20 @@ PERSON, LOOP = "person", "loop"
 
 def attest(meta: dict, who: str, capture: str, when: str,
            kind: str = PERSON) -> dict:
+    """Sign a section, against a crawl.
+
+    The capture has to be a run id. Refusing anything else here is the whole
+    bar: a signature is a claim that these words were held against the product
+    at a known moment, and a caller that cannot name that moment is not in a
+    position to make the claim. Callers that want to record a lesser check
+    should say so somewhere that is not this field.
+    """
+    if not str(who or "").strip():
+        raise ValueError("a signature has to name who made it")
+    if not is_capture_run(capture):
+        raise ValueError(
+            f"{capture!r} is not a capture run. A signature records the crawl "
+            f"the section was read against, so it has to name one.")
     meta = dict(meta)
     meta["status"] = "verified"
     meta["last_verified"] = when
@@ -124,7 +158,7 @@ def demote(text: str, actor: str, action: str = "") -> str:
                 out.append(line.split(":", 1)[0] + ": review\n")
                 changed = True
                 continue
-            if key in ("verified_by", "verified_against"):
+            if key in ("verified_by", "verified_against", "verified_kind"):
                 changed = True
                 continue        # the acceptance was of the previous text
         out.append(line)

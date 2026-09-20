@@ -146,15 +146,34 @@ Work out what they meant and answer with one instruction:
   DROP <exact text from the section>
       Use when something should not be there at all.
 
+  AFTER <exact text from the section> >> <what to add after it>
+      Use when something is missing rather than wrong. The text on the left is
+      the line the new text goes below, and it has to appear in the section
+      exactly as written above, once. The new text may be a paragraph, a bullet
+      list or a table row.
+
+  TITLE <what the section should be called>
+      Use when the complaint is about the heading rather than the body.
+
+  REWRITE <what is wrong with it>
+      Use when no single edit covers it: the section is in the wrong order, it
+      repeats itself, it explains two things at once, it is missing something
+      that has to be woven in rather than appended, or it is simply badly
+      written. Say what is wrong in one sentence and the whole section is
+      written again against the evidence above. Every figure, every fenced
+      block and every callout it already has will be kept whatever you do, so
+      a rewrite cannot lose them.
+
   RECAPTURE <screen id>
       Use when the complaint is about a picture: it shows the wrong screen, an
       old layout, or a real customer name. Pick from the screens listed above.
 
   CANNOT <why>
       Use when the note is about something you cannot see from here, or when it
-      needs a decision that is not yours: a judgement about scope, an opinion
-      about tone, or a fact the evidence does not settle. Say plainly what a
-      person would need to decide.
+      asks for something none of the instructions above can express: moving
+      text to a different section, splitting one section into two, or changing
+      which chapter something belongs in. Say plainly what a person would need
+      to do. Do not use it for a note you could answer with REWRITE.
 
 House rules for anything you write: no em dashes, no addresses or route paths,
 no HTTP or API detail, and never name one account, publisher or partner.
@@ -236,7 +255,140 @@ def _carry_out(answer: str, note: Note, sec, node, screens, root: Path, emit):
         after = body.replace(old, "", 1)
         return _write(sec, body, after, root, f"removed {old[:50]!r}")
 
+    if verb == "AFTER":
+        if ">>" not in rest:
+            return STUCK, "the writer did not say what to add"
+        anchor, _, added = rest.partition(">>")
+        anchor, added = _unquote(anchor), _unquote(added)
+        if not anchor or body.count(anchor) != 1:
+            return STUCK, (f"could not find that text once and only once "
+                           f"({body.count(anchor)} match(es))")
+        if not added:
+            return STUCK, "the writer said where but not what"
+        after = body.replace(anchor, anchor + "\n\n" + added, 1)
+        return _write(sec, body, after, root, f"added after {anchor[:40]!r}")
+
+    if verb == "TITLE":
+        new = _unquote(rest)
+        if not new:
+            return STUCK, "the writer did not say what to call it"
+        after = _retitle(body, new)
+        if after is None:
+            return STUCK, "this section has no title line to change"
+        return _write(sec, body, after, root, f"retitled to {new[:60]!r}")
+
+    if verb == "REWRITE":
+        return _rewrite(sec, node, rest.strip(), root, emit)
+
     return STUCK, f"the writer answered with something unexpected: {line[:80]}"
+
+
+def _retitle(body: str, new: str) -> str | None:
+    """Change the title in the front matter, and nothing else.
+
+    A section's title lives in one place. Rewriting the first heading instead
+    would leave the two disagreeing, and the front matter is the one the
+    outline reads, so the document would keep the old name while the page
+    showed the new one.
+    """
+    lines = body.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return None
+    end = next((i for i, ln in enumerate(lines[1:], 1)
+                if ln.strip() == "---"), None)
+    if end is None:
+        return None
+    for i in range(1, end):
+        if lines[i].split(":", 1)[0].strip() == "title":
+            lines[i] = f"title: {new}\n"
+            return "".join(lines)
+    return None
+
+
+def _rewrite(sec, node, why: str, root: Path, emit):
+    """Write the whole section again, and keep it only if nothing was lost.
+
+    The other instructions are surgical, and surgery cannot answer half the
+    notes a person actually writes: this is in the wrong order, this says the
+    same thing twice, this needs a paragraph about X woven into it. Those were
+    all CANNOT, which meant the note came back to the person who wrote it with
+    the system's apologies, which is the thing this project is trying to stop
+    doing.
+
+    So the whole section is written again, and then held to what a rewrite may
+    never do: lose a figure, lose a kind of fenced block, lose a callout, or
+    come back at less than half the words. Those are the same guards the loop's
+    own rewrites go through. If it trips one, nothing is written and the note
+    says which, so the person reads a reason rather than a shrug.
+    """
+    from .console import assist
+    from .invariants import FLOOR, FIGURE, FENCE, NOTE
+    from .model import parse_section
+
+    before = sec.path.read_text(encoding="utf-8")
+    res = assist.run_model(
+        f"Here is one section of a product's documentation, and what is wrong "
+        f"with it:\n\n{why}\n\nWrite the section again so that is no longer "
+        f"true. Keep the front matter exactly as it is, including the id. Keep "
+        f"every figure, every fenced block and every callout: you may move "
+        f"them, you may not drop them. Do not invent anything the section does "
+        f"not already support.\n\nReturn the whole section file and nothing "
+        f"else.\n\n{before}",
+        system=assist.house_rules(root), root=root, timeout=300,
+        task="do what you asked")
+    if not res.ok:
+        return STUCK, f"the writer could not be reached: {(res.error or '')[:120]}"
+    after = assist.clean_output(res.output)
+    try:
+        if parse_section(after, sec.path).id != sec.id:
+            return STUCK, "the rewrite would change which section this is"
+    except Exception as e:
+        return STUCK, f"the rewrite would not parse: {e}"
+
+    def body_of(t):
+        return t.split("---", 2)[-1] if t.lstrip().startswith("---") else t
+
+    lost = sorted(set(FIGURE.findall(before)) - set(FIGURE.findall(after)))
+    if lost:
+        return STUCK, f"the rewrite would drop {len(lost)} figure(s): {lost[0]}"
+    gone = sorted(set(FENCE.findall(before)) - set(FENCE.findall(after)))
+    if gone:
+        return STUCK, f"the rewrite would drop every {gone[0]} block"
+    if len(NOTE.findall(after)) < len(NOTE.findall(before)):
+        return STUCK, "the rewrite would drop a callout"
+    was, now = len(body_of(before).split()), len(body_of(after).split())
+    if was and now < was * FLOOR:
+        return STUCK, (f"the rewrite would cut the section from {was} words "
+                       f"to {now}, which is a deletion rather than a rewrite")
+
+    # Tried on disk and measured before anything is recorded. A whole-section
+    # rewrite is the one instruction here big enough to break a rule while
+    # answering the note, and a note that leaves the document failing its own
+    # build has not been carried out, whatever it fixed on the way. Writing it
+    # through History first and reverting afterwards would leave the log
+    # showing a change that is not in the document.
+    was_wrong = _errors_here(root, sec.id)
+    sec.path.write_text(after, encoding="utf-8")
+    now_wrong = _errors_here(root, sec.id)
+    sec.path.write_text(before, encoding="utf-8")
+    if len(now_wrong) > len(was_wrong):
+        new = [r for r in now_wrong if r not in was_wrong]
+        return STUCK, (f"the rewrite answered the note but broke a rule, so it "
+                       f"was not kept: {new[0] if new else now_wrong[0]}")
+
+    emit(f"      {node.number} {sec.title}: written again")
+    return _write(sec, before, after, root, f"written again: {why[:80]}")
+
+
+def _errors_here(root: Path, section_id: str) -> list[str]:
+    """The rules objecting to one section, as errors only."""
+    from .lint import lint
+    from .project import Project
+    try:
+        return [f"{f.rule}: {f.message}" for f in lint(Project.load(root))
+                if f.level == "error" and section_id in (f.section or "")]
+    except Exception:
+        return []
 
 
 def _write(sec, before: str, after: str, root: Path, what: str):

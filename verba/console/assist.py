@@ -43,7 +43,9 @@ Section file format. A section is Markdown with YAML front matter:
 - Body blocks: paragraphs, `- ` bullets, `1. ` steps, `#### ` sub-headings,
   `> [!Label] text` callouts, `![caption](file.png)` figures,
   `[icon:name.png]` inline UI elements, and fenced yaml blocks named
-  fields, actions, columns, terms.
+  fields, actions, columns, terms, tabs.
+- Never delete a fenced block because it is not in that list. If you meet one
+  you do not recognise, leave it exactly as it is.
 
 Example of a fields block:
 ```fields
@@ -96,13 +98,35 @@ def _project_assist(root: Path | str = ".") -> dict:
 
 _CFG = _project_assist(os.environ.get("VERBA_ROOT", "."))
 
-LITELLM_BASE = (os.environ.get("VERBA_GATEWAY")
-                or os.environ.get("VERBA_LITELLM_BASE")
-                or _CFG.get("gateway") or "").rstrip("/")
-LITELLM_KEY_HELPER = (os.environ.get("VERBA_KEY_HELPER")
-                      or _CFG.get("key_helper") or "")
-DEFAULT_MODEL = (os.environ.get("VERBA_MODEL")
-                 or _CFG.get("model") or "claude-sonnet-5")
+LITELLM_BASE = ""
+LITELLM_KEY_HELPER = ""
+DEFAULT_MODEL = "claude-sonnet-5"
+
+
+def reconfigure(root: Path | str = ".") -> dict:
+    """Re-read assist: from this project's doc.yaml.
+
+    These were once read once, at import. The console can be pointed at a
+    different document while it runs, and a module read at import keeps the
+    gateway, the model and the key helper of whichever project happened to be
+    loaded first. An organisation that meters model usage centrally then has
+    one document quietly billing through another's gateway.
+
+    Environment variables still win, because they are the deliberate override.
+    """
+    global _CFG, LITELLM_BASE, LITELLM_KEY_HELPER, DEFAULT_MODEL
+    _CFG = _project_assist(root)
+    LITELLM_BASE = (os.environ.get("VERBA_GATEWAY")
+                    or os.environ.get("VERBA_LITELLM_BASE")
+                    or _CFG.get("gateway") or "").rstrip("/")
+    LITELLM_KEY_HELPER = (os.environ.get("VERBA_KEY_HELPER")
+                          or _CFG.get("key_helper") or "")
+    DEFAULT_MODEL = (os.environ.get("VERBA_MODEL")
+                     or _CFG.get("model") or "claude-sonnet-5")
+    return _CFG
+
+
+reconfigure(os.environ.get("VERBA_ROOT", "."))
 
 
 @dataclass
@@ -511,6 +535,9 @@ TASKS = {
     "draft": "Draft this section from the crawl",
     "review": "Review and report, do not rewrite",
 }
+# Deliberately not in TASKS, which is the menu the console offers a person.
+# `settle` needs two rival versions of one section to mean anything, and the
+# loop is the only thing that ever has them.
 
 
 LOOK_SYSTEM = """You are checking a screenshot that is about to be published in
@@ -834,13 +861,24 @@ def matches_section(image: Path | str, number: str, title: str, text: str,
         return AssistResult(False, error=str(e)[:300], backend=backend)
 
 
-def read_match(text: str) -> tuple[bool, str]:
+def read_match(text: str) -> tuple[bool | None, str]:
+    """MATCHES, WRONG, or no answer at all.
+
+    None is the third case, and it is not the same as MATCHES. Unparseable is
+    not an accusation, so it must not report the picture as wrong. But reading
+    it as a match wrote a clean verdict nobody had given, and a clean verdict
+    silences the rule and marks the picture checked. A model that answers in a
+    shape this function does not recognise, which is what a model change looks
+    like, would pass every picture in the document in one run and leave nothing
+    behind to say so. Saying nothing leaves the picture unchecked, which is the
+    honest record and keeps it on the list.
+    """
     first = (text or "").strip().splitlines()[0] if (text or "").strip() else ""
     if first.upper().startswith("MATCHES"):
         return True, ""
     if first.upper().startswith("WRONG"):
         return False, first.split(":", 1)[1].strip() if ":" in first else first
-    return True, ""      # unparseable is not an accusation
+    return None, first[:120]
 
 
 def decide(finding: dict, sections: list[dict], edition: str = "",
@@ -891,6 +929,26 @@ def build_prompt(task: str, project, section, inventory, drift, findings,
     evidence = _evidence(project, section, inventory, drift)
     current = section.to_markdown()
     lint = _lint_notes(findings)
+
+    if task == "settle":
+        # The one task where `notes` is not a note. Two steps have been
+        # overwriting each other's answer, so both answers have to be in front
+        # of the model at once, and the second of them arrives here.
+        return (
+            "Two automatic steps disagree about this section and have been "
+            "overwriting each other. Decide what it should say.\n\n"
+            "The crawl evidence is the authority. Where the two versions "
+            "differ, keep whatever the evidence bears out. Where the evidence "
+            "is silent, keep the version that claims less. Do not include both "
+            "readings, do not split the difference, do not mention that there "
+            "was a disagreement, and do not remove figures.\n\n"
+            f"=== EVIDENCE ===\n{evidence}\n\n{lint}\n\n"
+            f"=== VERSION A, the one in the document now ===\n{current}\n\n"
+            "=== VERSION B, the one it keeps being changed back to ===\n"
+            f"{notes}\n\n"
+            "Return the complete section file you have decided on, and "
+            "nothing else.")
+
     if notes:
         evidence += f"\n\n{notes}"
 

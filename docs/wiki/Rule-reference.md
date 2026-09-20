@@ -71,7 +71,7 @@ built in set entirely. See [The writer](The-writer).
 | `FRESH-01` | WARN | Nobody has checked this against the live product. | Mark verified | you |
 | `FRESH-02` | WARN | The check is old. | Recapture this screen | the system |
 | `FRESH-03` | WARN | The check is old. | Recapture this screen | the system |
-| `FRESH-04` | WARN | These sections were marked verified before signatures were recorded, so the badge does not say who checked them or what they checked them against. Nothing automatic can close this, and that is the point of it: run verba accept and the count comes down as you read. Each signature is dropped again the next time anything but a person changes that section. | Read and sign them | you |
+| `FRESH-04` | WARN | These say verified but name no crawl they were read against, so the claim has nothing behind it. The loop reads a section against the capture and signs what it finds nothing to answer for, which is what verba fix does. A signature of your own outranks the loop's and replaces it, but it is not what this is waiting on. | Read them against the crawl | the system |
 | `GENERIC-01` | ERROR | A customer is named in the tenant-neutral edition. | Edit the section | you |
 | `META-01` | WARN | The status is not one we use. | Edit the section | you |
 | `PROFILE-01` | ERROR | A profile variable did not resolve. | Edit the section | you |
@@ -92,7 +92,16 @@ the other freshness rules could not tell an acceptance from a stamp. It reports
 **once for the whole document**, with a count, not once per section: every
 section marked verified before signatures were recorded is in the same state
 for the same reason, and thirty-eight identical rows is a list nobody shortens
-by reading it. `verba accept` shortens it. See [Sections](Sections).
+by reading it.
+
+It used to be the one rule nothing could close, on the grounds that a signature
+means something precisely because a machine cannot give one. That was half
+right and wrong in practice. The fault it was written for was a document
+claiming thirty-eight human checks nobody had made, which is a lie about the
+signer rather than a fact about automation. So the loop signs, as the loop, and
+only against a capture run it actually read the section against: `attest()`
+refuses anything that is not a run id, which is what stops the signature from
+quietly naming a prompt instead of the product. See [Sections](Sections).
 
 **Changing a rule is itself checked.** `tools/rule_baseline.py` holds every
 rule against a corpus of known documents and prints exactly what a change stops

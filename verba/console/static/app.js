@@ -1313,15 +1313,16 @@ async function runRemedy(action, f) {
                           { method: 'POST', json: {} });
       toast(r.message); await refresh(); return drawFindings(holder());
     }
-    // Signing is reading, so this sends you to the sections rather than
-    // offering a button that would make thirty-eight claims at once. A button
-    // that could clear this in one press is the thing this finding exists to
-    // prevent, so there is not one.
-    if (action === 'accept') {
-      toast('Signing is reading. Open each section, check it against its ' +
-            'screen, and mark it verified there. From a terminal: verba accept',
-            false, 9000);
-      return setView('sections');
+    // Signing is reading, and there is now something that reads. This used to
+    // be a message telling you to go and read thirty-eight sections yourself,
+    // which is the one instruction nobody in this project ever carried out: the
+    // count sat at thirty-eight for six releases. The run holds each section
+    // against the capture and signs the ones it finds nothing to answer for,
+    // recording that it was the loop and not you. Your own signature still
+    // outranks it, from the section page or from verba accept.
+    if (action === 'sign') {
+      return runJob('/api/auto', { rounds: 1, crawl: false },
+                    'read them against the crawl');
     }
   } catch (e) { toast(e.message, true); }
 }

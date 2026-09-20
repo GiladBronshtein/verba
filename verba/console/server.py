@@ -599,7 +599,12 @@ class ConsoleState:
             if self.knowledge.terms:
                 log(f"applying house vocabulary: {len(self.knowledge.terms)} term(s)")
             prompt = assist.build_prompt(task, p, sec, inv, drift, findings, notes)
-            result = assist.run_model(prompt, log=log)
+            # root, not the process directory: /api/documents/open repoints the
+            # console at another document without changing cwd, and without this
+            # the writer is handed the previous product's system.md while writing
+            # this one's sections. task, so a person's own calls show up in the
+            # ledger as what they were instead of all landing under "ask".
+            result = assist.run_model(prompt, log=log, root=self.root, task=task)
             if not result.ok:
                 raise RuntimeError(result.error)
             log(f"answer   : {len(result.output)} characters via {result.backend}")
@@ -1349,14 +1354,18 @@ class Handler(BaseHTTPRequestHandler):
                                   "restart_hint": bool(values)})
 
             if path == "/api/documents/open":
-                # Re-point the whole console at another document. Everything
-                # derived from a project lives on ConsoleState, so replacing it
-                # is the switch: nothing else holds a stale root.
+                # Re-point the whole console at another document. Almost
+                # everything derived from a project lives on ConsoleState, so
+                # replacing it is the switch. The exception is the assist module,
+                # which reads gateway, model and key helper into module globals,
+                # so it is told separately or it keeps billing the new document's
+                # work through the old one's gateway.
                 from ..workspaces import is_document, remember
                 target = Path((data or {}).get("path") or "").expanduser()
                 if not is_document(target):
                     return self.fail(f"no document at {target}")
                 Handler.state = ConsoleState(target, None)
+                assist.reconfigure(target)
                 remember(target)
                 return self.json({"ok": True, "path": str(target),
                                   "message": f"opened {target.name}"})

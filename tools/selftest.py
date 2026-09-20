@@ -197,7 +197,7 @@ def t_theme_applied():
     for name in ("atlas", "ink", "forest"):
         th = Theme.named(name)
         pdf = print_css(typo.face("document"), typo.page, typo.text, th)
-        web = themed_css(th)
+        web = themed_css(th, text=typo.text)
         ok(f"#{th.brand_blue}" in pdf, f"{name} does not reach the print stylesheet")
         ok(f"#{th.brand_blue}" in web, f"{name} does not reach the preview")
         ok("$BLUE" not in pdf and "$NAVY" not in pdf, "a colour token was left unresolved")
@@ -207,11 +207,37 @@ def t_theme_applied():
     others = [Theme.named(n) for n in ("ink", "atlas", "ember", "forest")]
     ok(all(o.brand_blue != slate.brand_blue for o in others),
        "the themes are not actually different from one another")
-    ok("$" not in CSS.replace("$NAVY", "").replace("$BLUE", "").replace("$LAV", "")
-       .replace("$PERI", "").replace("$GREYD", "").replace("$GREYM", "")
-       .replace("$RED", "").replace("$GREEN", "").replace("$AMBER", ""),
+    # Asked of the substituting function rather than of a list kept here. The
+    # list was the thing being tested for, one rung down: it had to be edited
+    # by hand every time the stylesheet gained a token, and a token added
+    # without editing it is exactly the fault this check exists to catch.
+    ok("$" not in themed_css(slate, CSS, text=typo.text),
        "the preview stylesheet has a token nothing substitutes")
-    return "5 themes, both renderers, no literals left"
+    ok("$" not in print_css(typo.face("document"), typo.page, typo.text, slate),
+       "the print stylesheet has a token nothing substitutes")
+    # The preview is a preview of the two things that ship, so it is set the
+    # way they are. It had no opinion about alignment at all.
+    ok(f"text-align:{typo.text.css_align}" in themed_css(slate, text=typo.text),
+       "how body text is set does not reach the preview")
+
+    # And the Word file, which is the one that ships. It had JUSTIFY written
+    # into it, so this setting moved the PDF and the preview and left the
+    # deliverable alone.
+    from dataclasses import replace as _replace
+
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+    from verba.project import Project
+    from verba.render.docx import DocxRenderer
+    got = {}
+    for want in ("justify", "left"):
+        r = DocxRenderer(Project.load(fixture()))
+        r.text = _replace(typo.text, align=want)
+        r._setup()
+        got[want] = r.body("a paragraph set the way the project asked for").alignment
+    eq(got["justify"], WD_ALIGN_PARAGRAPH.JUSTIFY, "justify did not reach the DOCX: ")
+    eq(got["left"], WD_ALIGN_PARAGRAPH.LEFT, "left did not reach the DOCX: ")
+    return "5 themes, three renderers, no literals and no loose tokens left"
 
 
 # ── the system description ───────────────────────────────────────────────────
@@ -515,6 +541,63 @@ def t_rewrites_keep_figures():
         ok("_keeps_every_figure" in _i.getsource(fn),
            f"{fn.__name__} can write a rewrite that drops a figure")
     return "no whole-section rewrite can lose a picture"
+
+
+@check("a standoff is measured before it is reported, and decided rather than handed over")
+def t_standoffs_are_real_and_settled():
+    """Two faults in one place, both of them costing a person a decision.
+
+    The detector asked the ledger, not the text: two steps writing one section
+    in two rounds running. Two steps improving the same section twice look
+    exactly like two steps fighting over it, and in the last full run all three
+    it reported were the former. Three decisions were written down for a person
+    who did not need to make any of them.
+
+    And when it is a real fight, it was handed over too, with "nothing here can
+    decide which of the two is wrong" beside it. That is true of the rule
+    counter and false of this system: the step underneath already reads two
+    sections and says which one a picture belongs to.
+    """
+    import inspect as _i
+
+    from verba.auto import Auto, _how_much_it_says
+    from verba.invariants import standoffs
+
+    # came back to a text it already had: a fight
+    ok(standoffs({"a": [("x", "drift"), ("y", "review"), ("x", "drift")]}),
+       "a section swinging between two texts was not noticed")
+    # never repeated: two steps converging, which is the ordinary case
+    eq(standoffs({"a": [("x", "drift"), ("y", "review"), ("z", "drift")]}), {},
+       "two steps improving one section were called a fight: ")
+    # one step undoing itself is a bug in that step, not a standoff
+    eq(standoffs({"a": [("x", "tidy"), ("y", "tidy"), ("x", "tidy")]}), {},
+       "one step writing one section in circles was called a fight: ")
+
+    src = _i.getsource(Auto.run)
+    ok("standoffs(" in src and "_settle_a_standoff" in src,
+       "the loop does not settle the standoffs it finds")
+    ok("Nothing here can decide" not in src,
+       "a standoff is still written down as a decision for a person")
+
+    # the writes ledger has to be built from the text. Built from the shape, a
+    # step that rewrote a sentence counted as having touched nothing, so the
+    # two steps rewriting it back and forth were invisible to the one detector
+    # meant to see them.
+    ok("_digests()" in _i.getsource(Auto._step),
+       "which sections a step changed is still decided by shape, not by text")
+    # and a section already settled is not opened again by a later step
+    ok("self.settled" in _i.getsource(Auto._step),
+       "a settled section can be written again by the steps that were fighting")
+
+    # falling back without a model still ends it, and ends it on the fuller
+    # version: the two break the same number of rules, so size is what is left
+    full = "---\nid: s\n---\n![a](a.png)\n\n```fields\nx: 1\n```\n\nwords here"
+    thin = "---\nid: s\n---\n![a](a.png)\n\nwords here and a few more of them"
+    ok(_how_much_it_says(full) > _how_much_it_says(thin),
+       "the version that lost a field table was judged the fuller one")
+    hold = _i.getsource(Auto._hold_the_fuller_version)
+    ok("self.settled" in hold, "the fallback leaves the fight running")
+    return "cycles only, settled by the model, and closed either way"
 
 
 @check("no two steps can undo each other forever")
@@ -1013,7 +1096,7 @@ def t_only_actionable_work_is_reported():
             "the registry keeps its prose, and a verdict expires with its picture")
 
 
-@check("verified means a person checked it, not that somebody typed it")
+@check("verified names its signer and the crawl, not just a date")
 def t_verified_costs_something():
     """The signal the whole system's credibility rests on.
 
@@ -1093,8 +1176,23 @@ def t_verified_costs_something():
     ok(is_attested(machine), "a check the loop made does not count as one")
     ok(not signed_by_a_person(machine),
        "a signature by the loop is passing itself off as a person's")
-    ok(signed_by_a_person(attest(dict(sec.meta), "Gilad", "c", "2026-08-23")),
+    ok(signed_by_a_person(attest(dict(sec.meta), "Gilad", "2026-08-23T000000",
+                                 "2026-08-23")),
        "a person's signature is not recorded as one")
+
+    # A signature names the crawl, and nothing else will do. The loop was
+    # writing the path of the prompt it had read the section against, and
+    # fifteen sections shipped stamped `verified_against: content/system.md`,
+    # which says the words agree with somebody's description of the product and
+    # not that they agree with the product. Refusing it here is what stops that
+    # from being expressible at all.
+    for bad in ("content/system.md", "", "c", "2026-08-23"):
+        raised = False
+        try:
+            attest(dict(sec.meta), "Gilad", bad, "2026-08-23")
+        except ValueError:
+            raised = True
+        ok(raised, f"a signature was accepted against {bad!r}, which is not a crawl")
 
     # and it never signs over a person, because they read it themselves
     import inspect
@@ -1571,6 +1669,30 @@ def t_rules_are_held_to_a_corpus():
     return (r.stdout or "").strip().splitlines()[-1][:80]
 
 
+@check("the writer is told about every block the document can hold")
+def t_house_rules_know_the_blocks():
+    """`tabs` was a block type the writer had never heard of.
+
+    It was added to the content model, to the crawl and to the review queue,
+    and not to the list of block types the house rules give the writer. So the
+    writer read a `tabs` block, correctly concluded it was not one of the kinds
+    it was allowed to produce, and deleted it. The shape check caught the
+    damage and reverted the whole correction, which meant a real finding about
+    a real screen was thrown away twice in one run for a reason no rule could
+    name and no log could explain.
+
+    The list is prose and prose drifts. This is the thing that notices.
+    """
+    from verba.console.assist import HOUSE_RULES
+    from verba.model import BLOCK_LANGS
+
+    missing = sorted(k for k in BLOCK_LANGS if k not in HOUSE_RULES)
+    ok(not missing, f"the writer is never told about: {', '.join(missing)}")
+    ok("not in that list" in HOUSE_RULES or "do not recognise" in HOUSE_RULES,
+       "nothing stops the writer deleting a block type added after these rules")
+    return f"{len(BLOCK_LANGS)} block types, all named"
+
+
 @check("the content model round-trips")
 def t_model():
     from verba.model import Section, parse_section
@@ -1589,7 +1711,9 @@ def main() -> int:
              t_theme_applied, t_system_description, t_page_setup,
              t_layout_atomic, t_settings_keep_prose, t_editions,
              t_neutral_edition,
-             t_rewrites_keep_figures, t_no_tug_of_war, t_atomic_writes, t_approval_is_permission, t_auto_decline_is_not_binding,
+             t_rewrites_keep_figures, t_no_tug_of_war,
+             t_standoffs_are_real_and_settled,
+             t_atomic_writes, t_approval_is_permission, t_auto_decline_is_not_binding,
              t_apply_and_describe_are_one_step,
              t_readonly, t_readonly_live, t_handoff_waits_for_the_person,
              t_only_actionable_work_is_reported,
@@ -1600,6 +1724,7 @@ def main() -> int:
              t_recording_is_not_authoring,
              t_compare_against_a_named_release,
              t_rules_are_held_to_a_corpus,
+             t_house_rules_know_the_blocks,
              t_model_calls_are_bounded_and_counted,
              t_verified_costs_something,
              t_invariants_catch_what_counting_missed,

@@ -100,6 +100,14 @@ WORTH = ("contradict", "omits", "omitted", "missing", "no longer", "incorrect",
          "should be", "inaccurate", "stale")
 
 
+# How many corrections one section is worth against one capture. The reading
+# is what costs, and it is cached, so a second attempt is cheap; but a section
+# the writer cannot correct without breaking a rule twice is not going to be
+# corrected by asking a third time with the same evidence in front of it. Two
+# is where the useful work stops and the bill starts.
+_MAX_CORRECTIONS = 2
+
+
 def _worth_fixing(report: str) -> bool:
     body = (report or "").strip().lower()
     if not body or len(body) < 25:
@@ -184,6 +192,22 @@ def _figures_of(text: str) -> list[str]:
     return _re.findall(r"^!\[[^\]]*\]\(([^)\s]+)", text, flags=_re.M)
 
 
+def _how_much_it_says(text: str) -> tuple:
+    """How much of a section survives in one version of it.
+
+    For choosing between two versions that break the same number of rules,
+    which is the state a standoff leaves them in. Figures first, then the
+    fenced blocks carrying the field and column tables, then callouts, then
+    words: that is the order in which losing one hurts a reader, and a lost
+    figure is a hole in the page where a lost hundred words is usually a
+    tighter paragraph.
+    """
+    from .invariants import FENCE, FIGURE, NOTE
+    body = text.split("---", 2)[-1] if text.lstrip().startswith("---") else text
+    return (len(set(FIGURE.findall(text))), len(set(FENCE.findall(text))),
+            len(NOTE.findall(text)), len(body.split()))
+
+
 def _keeps_every_figure(before: str, after: str) -> bool:
     """Did a rewrite hold on to every picture the section had?
 
@@ -247,6 +271,19 @@ def _is_a_persons_signature(finding) -> bool:
     return (remedy(finding.rule) or {}).get("action") in ("verify", "accept")
 
 
+def _the_signing_steps_own_this(finding) -> bool:
+    """A finding the reading steps close by reading, not the decider by deciding.
+
+    An unsigned section is not a judgement call. It is a section nobody has
+    held against the crawl yet, and holding it against the crawl is what
+    `_review_against_evidence` and `_read_the_prose` do, with the evidence in
+    front of them. Putting it to the decider as well would ask a model with no
+    capture to hand what to do about a section it has not read.
+    """
+    from .lint import remedy
+    return (remedy(finding.rule) or {}).get("action") == "sign"
+
+
 def _worth_deciding(finding) -> bool:
     """An INFO the system could actually act on, rather than merely mention."""
     if finding.level != "info":
@@ -262,6 +299,14 @@ class Auto:
     for_you: list = field(default_factory=list)
     round_writes: list = field(default_factory=list)
     rounds_run: int = 0
+    # Every text each section has held during this run, in order, and who wrote
+    # it. Enough to tell a section being improved twice from a section being
+    # argued over, which the writes ledger above cannot do.
+    section_states: dict = field(default_factory=dict)
+    section_texts: dict = field(default_factory=dict)
+    # Sections closed for the rest of the run because a standoff over them has
+    # been decided. {section id: how it was decided}
+    settled: dict = field(default_factory=dict)
 
     # ------------------------------------------------------------------
     def run(self, rounds: int = 3, crawl: bool = True, log=None,
@@ -320,16 +365,25 @@ class Auto:
             # which is the state nothing else in the loop can see: each step is
             # measured against the count, and the count is exactly what the two
             # of them are preserving between them.
-            from .invariants import tug_of_war
-            for line in tug_of_war(self.round_writes):
-                emit(f"  two steps are taking turns: {line}")
-                self.for_you.append({
-                    "what": f"two steps are undoing each other: {line}",
-                    "why": "Each is right on its own and together they never "
-                           "settle. The rule count does not move while they do "
-                           "it, so nothing else catches it.",
-                    "do": "Worth an issue. Nothing here can decide which of "
-                          "the two is wrong."})
+            # Two questions, not one. The ledger says which sections two steps
+            # wrote twice, and the texts say which of those actually came back
+            # to where they had been. Only the second is a fight; the first is
+            # usually two steps improving one section, and reporting it as a
+            # fight put three decisions in front of a person that nobody needed
+            # to make. And a real fight is not handed over either: the step
+            # below this one already argues that handing a finding back is
+            # right when there is nobody to hand it to and wrong when there is.
+            from .invariants import standoffs, tug_of_war
+            churn = {line.split(" was written")[0]
+                     for line in tug_of_war(self.round_writes)}
+            fights = standoffs(self.section_states)
+            for sid, who in sorted(fights.items()):
+                if sid not in self.settled:
+                    self._settle_a_standoff(sid, who, emit)
+            calm = churn - set(fights)
+            if calm:
+                emit(f"  {len(calm)} section(s) written by two steps in two "
+                     f"rounds, each time to somewhere new: not a fight")
 
             did_something = len([x for x in self.steps if x.did]) > done_before
             after = self._errors()
@@ -370,6 +424,7 @@ class Auto:
             # so a revert built on it silently restores nothing.
             snapshot = self._snapshot()
             shape = Shape.of(self._project())
+            marks = self._digests()
             step.did = fn(emit) or ""
         except Exception as e:
             step.note = f"could not run: {e}"
@@ -384,15 +439,41 @@ class Auto:
             return
 
         now = Shape.of(self._project())
-        # Which sections this step actually changed. Recorded per round, so two
-        # steps taking turns over one file can be seen: the rule count is flat
-        # while they do it, which is why nothing else notices.
-        touched = [sid for sid, was in shape.sections.items()
-                   if now.sections.get(sid) != was]
+        # Which sections this step actually changed. Asked of the text rather
+        # than of the shape: the shape holds figures, block kinds, callouts and
+        # a word count, so two different texts of the same size compared equal
+        # and a step that rewrote a sentence was recorded as having touched
+        # nothing. Two steps rewriting the same sentence back and forth were
+        # therefore invisible to the one detector meant to see them.
+        after = self._digests()
+        touched = [sid for sid, d in marks.items() if after.get(sid) != d]
+
+        # A section this run has already settled is not written again. Settling
+        # it meant two steps were undoing each other over it, and giving either
+        # of them another turn is exactly how that started.
+        held = sorted(set(touched) & set(self.settled))
+        if held:
+            self._restore(snapshot, only=set(held))
+            now = Shape.of(self._project())
+            after = self._digests()
+            touched = [sid for sid, d in marks.items() if after.get(sid) != d]
+            step.errors_after = self._errors()
+            emit(f"    left {len(held)} settled section(s) alone: "
+                 f"{', '.join(held)}")
+
         if self.round_writes:
             for sid in touched:
                 self.round_writes[-1].setdefault("writes", {}).setdefault(
                     sid, []).append(name)
+        if touched:
+            live = self._project().sections
+            for sid in touched:
+                self.section_states.setdefault(sid, []).append((after[sid], name))
+                try:
+                    self.section_texts[after[sid]] = live[sid].path.read_text(
+                        encoding="utf-8")
+                except (KeyError, OSError, AttributeError):
+                    pass
         hurt = faults(shape, now)
         damage = [m for msgs in hurt.values() for m in msgs]
         if hurt and step.errors_after <= step.errors_before:
@@ -604,16 +685,20 @@ class Auto:
         "does this contradict what the product's own description says, and does
         it claim anything the description does not support".
 
-        The signature records what it was read against, so nobody can mistake
-        it for a check against the running system.
+        The signature names the crawl that was current when the reading
+        happened, the same as every other signature, and the History note says
+        what the reading actually was. The two used to be collapsed by writing
+        the prompt's own path into the signature, which read as though the
+        document had been checked against a file it ships with.
         """
         from datetime import date as _date
 
-        from .attest import LOOP, attest, signed_by_a_person
+        from .attest import LOOP, attest, latest_capture, signed_by_a_person
         from .console import assist
         from .history import History
         from .system import System
 
+        run = latest_capture(self.root)
         proj = self._project()
         ok, why = assist.available()
         if not ok:
@@ -630,7 +715,7 @@ class Auto:
             sec = node.section
             if sec is None or sec.screens or signed_by_a_person(sec.meta):
                 continue
-            if sec.meta.get("verified_against") == "content/system.md":
+            if sec.meta.get("verified_against") == run and sec.status == "verified":
                 continue
             body = sec.path.read_text(encoding="utf-8")
             res = assist.run_model(
@@ -664,9 +749,16 @@ class Auto:
                     signed += 1
                 continue
             before = body
+            # Against the crawl that was current when the reading happened, not
+            # against the path of the prompt. These sections carry no screens,
+            # so there is nothing of their own in the capture, but the signature
+            # still has to say which state of the product the document was in
+            # when the check was made. What the check actually was is in the
+            # History note below, where a reader can see it.
+            if not run:
+                continue
             sec.meta = attest(sec.meta, f"the loop ({assist.DEFAULT_MODEL})",
-                              "content/system.md",
-                              _date.today().isoformat(), kind=LOOP)
+                              run, _date.today().isoformat(), kind=LOOP)
             sec.save(sec.path)
             History(self.root).record(
                 sec.id, sec.path, before, sec.path.read_text(encoding="utf-8"),
@@ -688,56 +780,84 @@ class Auto:
         """
         from datetime import date as _date
 
-        from .attest import LOOP, attest
+        from .attest import LOOP, attest, latest_capture
         from .console import assist
         from .history import History
         from .model import parse_section
 
+        run = latest_capture(self.root)
         before = sec.path.read_text(encoding="utf-8")
         errors_before = self._errors()
         snapshot = self._snapshot()
-        res = assist.run_model(
-            f"{about}\n\n---\n\nThis section of the documentation was read "
-            f"against the description above and this was found:\n\n{verdict}\n\n"
-            f"Rewrite the section so that is no longer true. Change nothing "
-            f"else. Keep every heading, every figure, every fenced block and "
-            f"the front matter exactly as they are. Do not invent anything the "
-            f"description does not support: if something cannot be said "
-            f"truthfully, take it out rather than replace it.\n\n"
-            f"Return the whole section file and nothing else.\n\n{before}",
-            system=assist.house_rules(self.root),
-            root=self.root, task="mend the prose")
-        if not res.ok:
-            self._describe_blocked = (res.error or "")[:120]
-            return False
-        proposed = assist.clean_output(res.output)
-        try:
-            parsed = parse_section(proposed, sec.path)
-        except Exception:
-            return False
-        if parsed.id != sec.id or proposed.strip() == before.strip():
-            return False
-        if not _keeps_every_figure(before, proposed):
-            emit("        rejected: the rewrite would drop a figure")
-            return False
 
-        sec.path.write_text(proposed, encoding="utf-8")
-        if self._errors() > errors_before:
+        def ask(extra: str):
+            return assist.run_model(
+                f"{about}\n\n---\n\nThis section of the documentation was read "
+                f"against the description above and this was found:\n\n{verdict}\n\n"
+                f"Rewrite the section so that is no longer true. Change nothing "
+                f"else. Keep every heading, every figure, every fenced block and "
+                f"the front matter exactly as they are. Do not invent anything the "
+                f"description does not support: if something cannot be said "
+                f"truthfully, take it out rather than replace it.\n\n"
+                f"{extra}"
+                f"Return the whole section file and nothing else.\n\n{before}",
+                system=assist.house_rules(self.root),
+                root=self.root, task="mend the prose")
+
+        # Twice, and the second time it is told what it got wrong. Reverting on
+        # the first attempt and saying only "the correction broke a rule" left
+        # the section wrong, left it unsigned, and told the writer nothing, so
+        # the next run repeated the mistake exactly.
+        extra = ""
+        for attempt in (1, 2):
+            res = ask(extra)
+            if not res.ok:
+                self._describe_blocked = (res.error or "")[:120]
+                return False
+            proposed = assist.clean_output(res.output)
+            try:
+                parsed = parse_section(proposed, sec.path)
+            except Exception:
+                return False
+            if parsed.id != sec.id or proposed.strip() == before.strip():
+                return False
+            if not _keeps_every_figure(before, proposed):
+                emit("        rejected: the rewrite would drop a figure")
+                return False
+
+            sec.path.write_text(proposed, encoding="utf-8")
+            if self._errors() <= errors_before:
+                if attempt == 2:
+                    emit("        second attempt kept: corrected without "
+                         "breaking a rule")
+                break
+            broke = self._errors_in(sec.id)
             self._restore(snapshot)
-            emit("        put back: the correction broke a rule")
-            return False
+            if attempt == 2 or not broke:
+                emit("        put back: the correction broke a rule"
+                     + (f" ({broke[0].split(':')[0]})" if broke else ""))
+                return False
+            extra = ("Your last answer carried the correction but broke these "
+                     "rules, so it was thrown away:\n"
+                     + "\n".join(f"  {b}" for b in broke[:6])
+                     + "\nMake the same correction without breaking them.\n\n")
 
         fresh = self._project().sections.get(sec.id)
-        if fresh is not None:
+        if fresh is not None and run:
             fresh.meta = attest(fresh.meta, f"the loop ({assist.DEFAULT_MODEL})",
-                                "content/system.md",
-                                _date.today().isoformat(), kind=LOOP)
+                                run, _date.today().isoformat(), kind=LOOP)
             fresh.save(fresh.path)
         History(self.root).record(
             sec.id, sec.path, before, sec.path.read_text(encoding="utf-8"),
             actor="auto", action="review",
             note=f"corrected against the product description: {verdict[:110]}")
-        emit("        corrected, and read again clean")
+        # What happened, rather than what a reader might hope happened. This
+        # line used to say "read again clean", and nothing had read it again:
+        # the rewrite was written, the rule count was checked, and that was the
+        # whole of it. The check is worth reporting and worth having. It is not
+        # a second reading, and saying it was put a claim in the run log that
+        # the run had not earned.
+        emit("        corrected, and signed: the rewrite breaks no rule")
         return True
 
     def _sign_off(self, sec, run: str, emit) -> None:
@@ -900,7 +1020,12 @@ class Auto:
             notes = Knowledge.load(self.root).bundle_for(
                 section_id, Decisions.load(self.root))
             prompt = assist.build_prompt(task, p, sec, inv, [], findings, notes)
-            result = assist.run_model(prompt, log=None)
+            # root, or house_rules reads content/system.md from whatever
+            # directory the process happens to be in rather than the document
+            # being written. task, or every writing call the loop makes is
+            # metered as the generic "ask" and the ledger cannot say what the
+            # budget went on.
+            result = assist.run_model(prompt, log=None, root=self.root, task=task)
             if not result.ok:
                 self._describe_blocked = (result.error or "")[:120]
                 return False
@@ -964,6 +1089,35 @@ class Auto:
         return self._assist(section_id, "fill_todos", emit,
                             "described what was added to")
 
+    def _fill_what_it_left_blank(self, section_id, errors_before, emit) -> bool:
+        """Write the descriptions a correction left as placeholders, and measure again.
+
+        The house rules tell the writer that where the evidence does not say
+        what a control is for, it must write `TODO: describe this.` rather than
+        invent a meaning. CONTENT-02 then fails the build on exactly that
+        string. Each is right on its own, and together they were a trap: a
+        review would correctly find a missing field, the writer would correctly
+        add it and correctly decline to make up its purpose, and the entire
+        correction was thrown away for obeying the instruction it had been
+        given. In the last full run of this step, every correction lost was
+        lost this way and no other.
+
+        So the two are judged together, which is what the differences step
+        already does for the same reason. Describing is a separate task with
+        the evidence in front of it, and it often knows what the correction did
+        not, because it is asked one narrow question instead of a broad one.
+
+        Only when a placeholder is the whole of the objection. If anything else
+        is also broken, filling the gap cannot clear it and the call would buy
+        nothing.
+        """
+        now = self._errors_in(section_id)
+        if not now or not all(b.startswith("CONTENT-02") for b in now):
+            return False
+        if not self._describe(section_id, emit):
+            return False
+        return self._errors() <= errors_before
+
     def _inventory_for(self, sec) -> dict:
         """The newest capture of each screen this section is bound to."""
         try:
@@ -1015,39 +1169,58 @@ class Auto:
             sec = node.section
             if sec is None or not sec.screens:
                 continue
-            if seen.get(sec.id, {}).get("run") == run:
-                # Already read against this capture, so do not pay for the
-                # reading again. The verdict is kept, though, and a clean one
-                # is still a check that happened: signing from it is what makes
-                # a second run settle a document rather than skip past it.
-                if not _worth_fixing(seen[sec.id].get("report", "")):
-                    self._sign_off(sec, run, emit)
-                    signed += 1
+            # What is remembered per section, per capture: the outstanding
+            # review, and how many corrections have already been attempted
+            # against this photograph of the product.
+            #
+            # `report` of None means it has not been read yet. A clean report
+            # is signed off without paying to read it twice. A report with
+            # something in it used to end the matter: the section was skipped
+            # for good, so fourteen sections in one run whose correction had
+            # been thrown away once were frozen until somebody re-photographed
+            # a screen that had not changed. The reading is what costs. The
+            # correction is worth another go, and `tries` is what stops
+            # "another go" from meaning forever.
+            cached = seen.get(sec.id, {})
+            if cached.get("run") != run:
+                cached = {"run": run, "report": None, "tries": 0}
+            report, tries = cached.get("report"), int(cached.get("tries") or 0)
+
+            if report is not None and not _worth_fixing(report):
+                self._sign_off(sec, run, emit)
+                signed += 1
                 continue
+            if report is not None and tries >= _MAX_CORRECTIONS:
+                continue
+
             inv = self._inventory_for(sec)
             if not inv:
                 continue                       # nothing to hold it against
 
-            # Not the ones only a person can close. Handing the model a
-            # finding it cannot act on makes it write about the finding: five
-            # of the reports in one run opened with "FRESH-04: status is
+            # Not the ones about the signature. Handing the model a finding
+            # about whether the section is signed makes it write about the
+            # finding: five of the reports in one run opened with "status is
             # verified but no reviewer is named", which is the rule restated
-            # back at the person who has already read it, dressed as a
-            # correction to their section.
+            # back at the reader, dressed as a correction to their section. The
+            # signature is the outcome of this step, not an input to it.
             findings = [{"rule": f.rule, "level": f.level, "message": f.message,
                          "detail": f.detail}
                         for f in lint(proj)
                         if sec.id in (f.section or "")
-                        and not _is_a_persons_signature(f)]
-            prompt = assist.build_prompt("review", proj, sec, inv, [], findings, "")
-            res = assist.run_model(prompt, log=None, root=self.root,
-                                   task="read against the evidence")
-            if not res.ok:
-                self._describe_blocked = (res.error or "")[:120]
-                break
-            looked += 1
-            report = (res.output or "").strip()
-            seen[sec.id] = {"run": run, "report": report[:1200]}
+                        and not _is_a_persons_signature(f)
+                        and not _the_signing_steps_own_this(f)]
+            if report is None:
+                prompt = assist.build_prompt("review", proj, sec, inv, [],
+                                             findings, "")
+                res = assist.run_model(prompt, log=None, root=self.root,
+                                       task="read against the evidence")
+                if not res.ok:
+                    self._describe_blocked = (res.error or "")[:120]
+                    break
+                looked += 1
+                report = (res.output or "").strip()
+                seen[sec.id] = {"run": run, "report": report[:1200],
+                                "tries": tries}
 
             if not _worth_fixing(report):
                 # Read against the crawl and nothing to answer for. That is a
@@ -1061,6 +1234,8 @@ class Auto:
                 continue
 
             emit(f"      {node.number} {sec.title}: {_first_point(report)}")
+            tries += 1
+            seen[sec.id] = {"run": run, "report": report[:1200], "tries": tries}
             errors_before = self._errors()
             snapshot = self._snapshot()
             before = sec.path.read_text(encoding="utf-8")
@@ -1084,13 +1259,37 @@ class Auto:
                 continue
             sec.path.write_text(proposed, encoding="utf-8")
             if self._errors() > errors_before:
-                self._restore(snapshot)
-                emit("        put back: the correction broke a rule")
-                proj = self._project()
-                continue
+                # Say what it broke, and let it try again. Reverting on the
+                # first attempt and moving on threw away fourteen substantive
+                # corrections in one run: a missing field, a wrong region list,
+                # an invented button label, each one found correctly and each
+                # one lost because the rewrite that carried it also tripped a
+                # style rule. The section stayed wrong and stayed unsigned, and
+                # the next run made the identical mistake, because nothing had
+                # told the writer what the mistake was.
+                if self._fill_what_it_left_blank(sec.id, errors_before, emit):
+                    proposed = sec.path.read_text(encoding="utf-8")
+                else:
+                    broke = self._errors_in(sec.id)
+                    self._restore(snapshot)
+                    proj = self._project()
+                    proposed = self._retry_within_the_rules(
+                        proj, sec, inv, findings, report, before, broke, emit)
+                    if proposed is None:
+                        emit("        put back: the correction broke a rule"
+                             + (f" ({broke[0].split(':')[0]})" if broke else ""))
+                        continue
+                    sec = proj.sections.get(sec.id, sec)
             History(self.root).record(
                 sec.id, sec.path, before, proposed, actor="auto", action="review",
                 note=f"corrected against the crawl: {_first_point(report)[:110]}")
+            # Read again, next time round, against the same capture. The
+            # complaint has been answered, so keeping it would make the loop
+            # answer it a second time; but nothing has yet looked at the
+            # answer, so signing it here would be signing text no reading has
+            # passed. Clearing the report is what sends it back to be read, and
+            # `tries` is what stops that from going round forever.
+            seen[sec.id] = {"run": run, "report": None, "tries": tries}
             corrected += 1
             proj = self._project()
 
@@ -1103,6 +1302,60 @@ class Auto:
         if signed:
             parts.append(f"{signed} signed off")
         return ", ".join(parts)
+
+    def _retry_within_the_rules(self, proj, sec, inv, findings, report,
+                                before, broke, emit):
+        """Ask again, this time saying which rule the last attempt broke.
+
+        Returns the text that was written, or None if the second attempt was no
+        better and the section was left exactly as it started. The revert has
+        already happened by the time this is called, so there is nothing to
+        undo on the way out and nothing half-written if it fails.
+
+        One retry, not a loop. Two attempts is where the useful correction
+        lives: the writer knew what was wrong with the section and only needed
+        telling what was wrong with its own prose. A third attempt on the same
+        prompt spends a call to be told the same thing, and a step that keeps
+        paying until it wins is the shape of a bill nobody budgeted.
+        """
+        from .console import assist
+        from .model import parse_section
+
+        if not broke:
+            return None
+        errors_before = self._errors()
+        snapshot = self._snapshot()
+        said = "\n".join(f"  {b}" for b in broke[:6])
+        again = assist.build_prompt(
+            "reconcile", proj, sec, inv, [], findings,
+            "A review of this section found:\n" + report
+            + "\n\nYou were asked this once already. Your answer carried the "
+              "correction but broke these rules, so it was thrown away and the "
+              "section is back as it was:\n" + said
+            + "\n\nMake the same correction without breaking them. The "
+              "correction is right and worth keeping; it is the wording that "
+              "has to change.")
+        out = assist.run_model(again, log=None, root=self.root,
+                               task="apply the differences")
+        if not out.ok:
+            return None
+        proposed = assist.clean_output(out.output)
+        try:
+            parsed = parse_section(proposed, sec.path)
+        except Exception:
+            return None
+        if parsed.id != sec.id or proposed.strip() == before.strip():
+            return None
+        if not _keeps_every_figure(before, proposed):
+            return None
+        sec.path.write_text(proposed, encoding="utf-8")
+        if self._errors() > errors_before:
+            if not self._fill_what_it_left_blank(sec.id, errors_before, emit):
+                self._restore(snapshot)
+                return None
+            proposed = sec.path.read_text(encoding="utf-8")
+        emit("        second attempt kept: corrected without breaking a rule")
+        return proposed
 
     def _check_pictures_match(self, emit) -> str:
         """Is each picture actually of the thing its section describes?
@@ -1123,6 +1376,7 @@ class Auto:
         already = self._matched if hasattr(self, "_matched") else set()
         verdicts = _load_matches(self.root)
         checked = 0
+        unreadable = 0
         for node in proj.nodes:
             sec = node.section
             if sec is None:
@@ -1146,6 +1400,12 @@ class Auto:
                     self._matched = already
                     return ""
                 fits, what = assist.read_match(res.output)
+                if fits is None:
+                    # No verdict was given, so none is recorded. Writing one
+                    # here would mark the picture checked on the strength of a
+                    # reply nothing could read.
+                    unreadable += 1
+                    continue
                 checked += 1
                 # Written down rather than only reported. A verdict that lives
                 # in a log is a thing somebody has to read; a verdict in the
@@ -1166,7 +1426,17 @@ class Auto:
                     emit(f"      {node.number} {sec.title}: the picture shows {what}")
         _save_matches(self.root, verdicts)
         self._matched = already
-        return f"{checked} picture(s) checked against their section" if checked else ""
+        if unreadable:
+            self.for_you.append({
+                "what": f"{unreadable} picture(s) got an answer nothing could read",
+                "why": "The model replied in a shape this version does not "
+                       "recognise, so no verdict was recorded and the pictures "
+                       "are still unchecked.",
+                "do": "Check the model setting under the assistant, then run it again."})
+        if not checked:
+            return ""
+        said = f"{checked} picture(s) checked against their section"
+        return said + (f", {unreadable} unreadable" if unreadable else "")
 
     def _stop_capturing(self, name: str, why: str, emit) -> bool:
         """Take one named crop out of the screen registry.
@@ -1300,6 +1570,133 @@ class Auto:
                 })
         return out[:40]
 
+    def _rival_texts(self, sid: str) -> list[str]:
+        """The distinct texts this section has swung between, newest first.
+
+        Two of them, not all. A cycle has two ends by definition, and the
+        newest two distinct states are those ends; a third is what the section
+        looked like before the argument started, and nothing is claiming that.
+        """
+        out = []
+        for d, _ in reversed(self.section_states.get(sid) or []):
+            text = self.section_texts.get(d)
+            if text and text not in out:
+                out.append(text)
+            if len(out) == 2:
+                break
+        return out
+
+    def _settle_a_standoff(self, sid: str, who: list, emit) -> None:
+        """Decide which of two steps is right about one section, and end it.
+
+        A standoff is the one failure the rule counter is blind to by
+        construction: the count is exactly what the two steps are preserving
+        between them. Until now it was written down and handed to a person with
+        "nothing here can decide which of the two is wrong" beside it.
+
+        That was true of the counter and not of this system. The step below
+        this one already argues the opposite case in its own words: handing a
+        finding back is right when there is nobody to hand it to and wrong when
+        there is. A standoff is the same question with better evidence than
+        usual, because both answers are in front of it and the crawl says what
+        the screen actually shows.
+
+        Whichever way it goes, the section is closed for the rest of the run.
+        The two steps that were fighting over it are both going to run again,
+        and leaving the door open is how it started.
+        """
+        from .console import assist
+        from .history import History
+        from .invariants import Shape, faults
+        from .lint import lint
+        from .model import parse_section
+
+        rivals = self._rival_texts(sid)
+        proj = self._project()
+        sec = proj.sections.get(sid)
+        if sec is None or len(rivals) < 2:
+            return
+        emit(f"  two steps are undoing each other over {sid}: "
+             f"{' and '.join(who)}")
+
+        ok, why = assist.available()
+        if not ok:
+            self._hold_the_fuller_version(sid, rivals, f"no model: {why}", emit)
+            return
+
+        findings = [{"rule": f.rule, "level": f.level, "message": f.message,
+                     "detail": f.detail}
+                    for f in lint(proj) if sid in (f.section or "")]
+        prompt = assist.build_prompt("settle", proj, sec,
+                                     self._inventory_for(sec) or {}, [],
+                                     findings, rivals[1])
+        res = assist.run_model(prompt, log=None, root=self.root,
+                               task="settle a standoff")
+        if not res.ok:
+            self._hold_the_fuller_version(
+                sid, rivals, res.error or "the model did not answer", emit)
+            return
+
+        proposed = assist.clean_output(res.output)
+        try:
+            parsed = parse_section(proposed, sec.path)
+        except Exception:
+            parsed = None
+        if (parsed is None or parsed.id != sec.id
+                or not _keeps_every_figure(rivals[0], proposed)):
+            self._hold_the_fuller_version(
+                sid, rivals, "the answer was not a usable section", emit)
+            return
+
+        errors_before = self._errors()
+        shape = Shape.of(proj)
+        snapshot = self._snapshot()
+        before = sec.path.read_text(encoding="utf-8")
+        sec.path.write_text(proposed, encoding="utf-8")
+        if (self._errors() > errors_before
+                or sid in faults(shape, Shape.of(self._project()))):
+            self._restore(snapshot)
+            self._hold_the_fuller_version(
+                sid, rivals, "the decision measured worse than both", emit)
+            return
+
+        note = f"decided between {' and '.join(who)}, from the crawl evidence"
+        History(self.root).record(sec.id, sec.path, before, proposed,
+                                  actor="auto", action="settle", note=note)
+        self.settled[sid] = note
+        emit("    settled from the evidence, and closed for this run")
+
+    def _hold_the_fuller_version(self, sid: str, rivals: list, why: str,
+                                 emit) -> None:
+        """End a standoff without deciding it, by measuring both ends instead.
+
+        Not as good as deciding and far better than handing it over. The two
+        versions break the same number of rules, which is why nothing caught
+        the fight in the first place; but one of them usually says more than
+        the other, and a section losing a field or a figure every second round
+        is losing it to whichever step is wrong. Where they say the same
+        amount the one already in the document stays, because a coin toss that
+        keeps still is cheaper than one that writes.
+        """
+        from .history import History
+
+        keep = max(rivals, key=_how_much_it_says)
+        sec = self._project().sections.get(sid)
+        if sec is not None and keep.strip() != rivals[0].strip():
+            errors_before = self._errors()
+            snapshot = self._snapshot()
+            before = sec.path.read_text(encoding="utf-8")
+            sec.path.write_text(keep, encoding="utf-8")
+            if self._errors() > errors_before:
+                self._restore(snapshot)
+            else:
+                History(self.root).record(
+                    sec.id, sec.path, before, keep, actor="auto",
+                    action="settle", note=f"held the fuller version: {why}")
+        self.settled[sid] = f"held at the fuller version, because {why}"
+        emit(f"    {why}. Held at the version that says more, "
+             f"and closed for this run")
+
     def _settle_the_rest(self, emit) -> str:
         """Decide the findings no mechanical step could clear.
 
@@ -1328,7 +1725,8 @@ class Auto:
         # They accumulated in front of a person who could only look at them.
         left = [f for f in lint(proj)
                 if (f.level in ("error", "warning") or _worth_deciding(f))
-                and not _is_a_persons_signature(f)]
+                and not _is_a_persons_signature(f)
+                and not _the_signing_steps_own_this(f)]
         if not left:
             return ""
 
@@ -1611,6 +2009,23 @@ class Auto:
         except Exception:
             return 999
 
+    def _errors_in(self, section_id: str) -> list[str]:
+        """The rules currently objecting to one section, in words.
+
+        The measuring is done on a count, which is the right thing to decide by
+        and the wrong thing to hand back to a writer. "The correction broke a
+        rule" tells a model nothing it can act on, so it made the same mistake
+        again on the next run and the correction was thrown away again.
+        """
+        from .lint import lint
+        try:
+            return [f"{f.rule}: {f.message}"
+                    + (f" ({f.detail})" if f.detail else "")
+                    for f in lint(self._project())
+                    if f.level == "error" and section_id in (f.section or "")]
+        except Exception:
+            return []
+
     def _forget_decisions_since(self, snapshot: dict) -> None:
         """Drop approvals for changes that are not actually in the document."""
         from .decisions import Decisions
@@ -1628,6 +2043,25 @@ class Auto:
                 changed = True
         if changed:
             decisions.save()
+
+    def _digests(self) -> dict:
+        """A fingerprint of every section's text, keyed by section id.
+
+        Cheaper than keeping the text and exact where the shape is not, which
+        is the whole reason it exists: the writes ledger was built by comparing
+        shapes, and two different texts of the same size and the same parts
+        compare equal.
+        """
+        import hashlib
+        out = {}
+        for sid, sec in self._project().sections.items():
+            if not sec.path:
+                continue
+            try:
+                out[sid] = hashlib.sha1(sec.path.read_bytes()).hexdigest()[:12]
+            except OSError:
+                pass
+        return out
 
     def _snapshot(self) -> dict:
         """Every section file as it stands, keyed by path."""
