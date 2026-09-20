@@ -27,9 +27,20 @@ from .atomic import write_json
 
 LEDGER = "review/model-usage.json"
 
-# Enough for a full pass over a large document, and far below the point where
-# a loop stuck in a circle would run all night.
+# The floor, for a document small enough that per-section arithmetic would set
+# a ceiling too tight to be a safety net.
 DEFAULT_CALLS = 400
+
+# What one round costs one section: the sweep, the writing fix, the read
+# against the crawl, the read of the prose, and the polish. Pictures add a
+# vision call each, which is why this sits above the five those steps account
+# for. A flat ceiling was fine until the run was asked to do everything in one
+# press: thirty-eight sections at five calls a round is a hundred and ninety,
+# so the second round reached the old limit and the run stopped. It reported
+# itself honestly, but from the outside "asked the model 400 times" and "did
+# not finish the job" look identical, and the document was the thing that
+# looked unfinished.
+PER_SECTION_PER_ROUND = 8
 
 
 class OverBudget(RuntimeError):
@@ -48,12 +59,21 @@ class Budget:
     started: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
 
     @classmethod
-    def for_run(cls, limit: int | None = None) -> "Budget":
+    def for_run(cls, limit: int | None = None, sections: int = 0,
+                rounds: int = 1) -> "Budget":
+        """The allowance for one run. Scales with the work in front of it.
+
+        An explicit limit, or VERBA_MODEL_CALLS, still wins outright: the point
+        of the ceiling is to stop a runaway, and someone who names a number is
+        not the runaway case.
+        """
         given = limit if limit is not None else os.environ.get("VERBA_MODEL_CALLS")
         try:
-            n = int(given) if given not in (None, "") else DEFAULT_CALLS
+            n = int(given) if given not in (None, "") else 0
         except (TypeError, ValueError):
-            n = DEFAULT_CALLS
+            n = 0
+        if n <= 0:
+            n = max(DEFAULT_CALLS, sections * max(1, rounds) * PER_SECTION_PER_ROUND)
         return cls(limit=max(1, n))
 
     def spend(self, task: str, prompt: str = "", reply: str = "",
@@ -68,9 +88,11 @@ class Budget:
         if self.calls >= self.limit:
             raise OverBudget(
                 f"this run has asked the model {self.calls} times, which is its "
-                f"limit. Nothing is wrong with the document; something is wrong "
-                f"with the loop, or the document is bigger than the default "
-                f"allows. Raise it with VERBA_MODEL_CALLS if it is the second.")
+                f"limit. The limit is worked out from the size of the document, "
+                f"so reaching it means the loop is going round on something "
+                f"rather than the document being large. The run stopped here; "
+                f"what it had already written is on disk. Raise it with "
+                f"VERBA_MODEL_CALLS if you disagree.")
 
     # -- reporting -------------------------------------------------------
     def tokens(self) -> int:

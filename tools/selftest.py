@@ -600,6 +600,111 @@ def t_standoffs_are_real_and_settled():
     return "cycles only, settled by the model, and closed either way"
 
 
+@check("what is on screen after a change is the state after the change")
+def t_the_interface_reloads_after_a_change():
+    """The console showed the document as it was before the run.
+
+    Nothing in this suite had ever read the browser, which is the reason this
+    lasted: the engine was correct the whole time and the only wrong thing in
+    the building was the page.
+
+    Two faults, one visible and one waiting. The section panel is drawn from a
+    snapshot fetched when the section is opened, and the reload refetched the
+    project but not the snapshot, so it redrew the same page from before the
+    write, the review or the whole fix run. The rail above it did update, which
+    is worse than neither updating: the marks moved and the page under them did
+    not, so the interface disagreed with itself and the document was the thing
+    that looked wrong.
+
+    And the reload was a thing each button had to remember to ask for. Eighteen
+    of them redrew their own panel only, leaving every count in the rail saying
+    what it said before. A rule enforced once per button is a rule that decays,
+    so it is enforced in the one function they all go through instead.
+    """
+    js = (ROOT / "verba" / "console" / "static" / "app.js").read_text(encoding="utf-8")
+
+    # the reload refetches the open section, not just the project
+    body = js.split("async function reloadAll()", 1)
+    ok(len(body) == 2, "there is no single place that reloads everything")
+    body = body[1].split("\n/*", 1)[0]
+    ok("/api/section/" in body,
+       "a reload redraws the open section from the snapshot it already had")
+    ok("dirty" in body,
+       "a reload rebuilds the editor, so it can throw away unsaved edits")
+
+    # and it is asked for by every change, in one place, not per button
+    sender = js.split("async function api(", 1)[1].split("\n}", 1)[0]
+    ok("refresh()" in sender,
+       "a change does not reload the interface unless its own button says so")
+    ok("d.job" in sender,
+       "starting a job counts as a change, so the reload happens before the work")
+    ok("!opts.reads" in sender or "opts.reads" in sender,
+       "a POST that only asks a question still pays for a full reload")
+
+    # two reloads at once read the disk twice and the loser can win
+    ok("reloadAgain" in js and "if (reloading)" in js,
+       "concurrent reloads are not collapsed, so the last answer may be the "
+       "older read")
+    return "the open section is refetched, every change asks, and asks once"
+
+
+@check("the console offers one run, and it goes and looks")
+def t_one_run_that_does_everything():
+    """Two buttons whose difference was a question nobody could answer.
+
+    The page offered "Fix what can be fixed" and "Run now". Same loop, same
+    steps, same convergence. The whole difference was one flag: one crawled
+    every screen, the other let a survey decide which screens were worth
+    crawling, and when the survey decided none it said "the last crawl still
+    answers everything" and never looked. So the choice put to a person was
+    "go and look, or guess whether looking is worth it", and answering that
+    correctly requires having already looked.
+
+    The engine knew. The comment on /api/auto records that the guessing path
+    was the bug, and it was fixed there. The losing path stayed on the page as
+    the primary button, and the one that actually went and looked was three
+    interactions down inside a collapsed panel, labelled "Run now" next to a
+    note box, where it read as "run my note".
+
+    And the ceiling was flat at four hundred calls while the run it guarded was
+    now whole-document. Thirty-eight sections is about a hundred and ninety
+    calls a round, so a real pass hit the limit in its second round and stopped.
+    It said so honestly, in the log. From outside, a run that stopped early and
+    a document that was never finished look the same.
+    """
+    js = (ROOT / "verba" / "console" / "static" / "app.js").read_text(encoding="utf-8")
+
+    # one run, and it is the one that photographs everything
+    ok("function runEverything()" in js, "there is no single run")
+    body = js.split("function runEverything()", 1)[1].split("\n}", 1)[0]
+    ok("/api/auto" in body, "the one run is not the one that crawls every screen")
+    ok("crawl: true" in body, "the one run may skip going and looking")
+    ok("/api/fix" not in js,
+       "the console still offers the run that guesses whether to look")
+
+    # every way in reaches it, including the one that used to be buried
+    ok(js.count("runEverything") >= 5,
+       "some button still starts a different run, or reaches none")
+    ok("Fix what can be fixed" not in js and "Apply what can be applied" not in js,
+       "a button still describes itself as doing less than everything")
+
+    # and the ceiling is sized from the document, not from a constant
+    bud = (ROOT / "verba" / "budget.py").read_text(encoding="utf-8")
+    ok("PER_SECTION_PER_ROUND" in bud, "the model-call ceiling is still flat")
+    from verba.budget import DEFAULT_CALLS, Budget
+    big = Budget.for_run(sections=38, rounds=3).limit
+    ok(big > DEFAULT_CALLS,
+       f"a thirty-eight section run is still capped at {big}, so it stops part way")
+    ok(Budget.for_run(sections=1, rounds=1).limit == DEFAULT_CALLS,
+       "a small document lost the floor, so the ceiling is no longer a safety net")
+    ok(Budget.for_run(50, sections=38, rounds=3).limit == 50,
+       "an explicitly given limit no longer wins, so a run cannot be held short")
+
+    auto = (ROOT / "verba" / "auto.py").read_text(encoding="utf-8")
+    ok("sections=len(" in auto, "the loop never tells the budget how big the job is")
+    return f"one run, crawls every screen, ceiling {big} for this document"
+
+
 @check("no two steps can undo each other forever")
 def t_no_tug_of_war():
     """Two steps with opposite goals and no knowledge of each other.
@@ -1713,6 +1818,8 @@ def main() -> int:
              t_neutral_edition,
              t_rewrites_keep_figures, t_no_tug_of_war,
              t_standoffs_are_real_and_settled,
+             t_the_interface_reloads_after_a_change,
+             t_one_run_that_does_everything,
              t_atomic_writes, t_approval_is_permission, t_auto_decline_is_not_binding,
              t_apply_and_describe_are_one_step,
              t_readonly, t_readonly_live, t_handoff_waits_for_the_person,

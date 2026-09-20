@@ -318,7 +318,11 @@ class Auto:
         # that number appeared was somebody's invoice.
         from .budget import Budget
         from .console.assist import metering
-        self.budget = metering(Budget.for_run(calls))
+        # Sized from the document in front of it, not from a constant. A flat
+        # ceiling stopped a whole-document run part way through and the only
+        # visible symptom was a document that looked half done.
+        self.budget = metering(Budget.for_run(
+            calls, sections=len(self._project().sections), rounds=rounds))
         start = self._errors()
         emit(f"the document breaks {start} rule(s) today"
              if start else "the document breaks no rules today")

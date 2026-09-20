@@ -28,6 +28,19 @@ async function api(path, opts) {
   });
   const d = await r.json().catch(() => ({}));
   if (!r.ok || d.ok === false) throw new Error(d.error || `${r.status}`);
+
+  // Anything that changed the project changed what every panel and every mark
+  // in the rail is drawn from, so the interface reloads itself here rather than
+  // at each call site. It was at each call site, and eighteen of them redrew
+  // their own panel and left the rail saying what it said before: the step
+  // marks, the counts and the next-step banner kept a state the document had
+  // already left. Forgetting is the normal outcome of a rule that has to be
+  // remembered once per button.
+  //
+  // A request that starts a job is not a change yet. The job reloads when it
+  // finishes, which is the only moment its writes are all on disk.
+  if (opts && opts.method && opts.method !== 'GET' && !opts.reads && !d.job)
+    refresh().catch(() => { /* the toast already said what happened */ });
   return d;
 }
 
@@ -202,8 +215,44 @@ function toast(msg, bad, ms) {
   setTimeout(() => t.remove(), ms || (bad ? 8000 : 3800));
 }
 
+/* Reloading everything, once, however many things ask for it.
+
+   A bulk approval sends one request per change and every one of them asks for a
+   reload; a handler that reloads and then navigates asks again on top of the
+   automatic one. Without this they run concurrently, each rebuilding the whole
+   project and linting it, and the last one to answer wins, which is not
+   necessarily the one that read the disk last. One at a time, and one more
+   afterwards if anything changed while it was running. */
+let reloading = null, reloadAgain = false;
+
 async function refresh() {
-  S = await api('/api/state');
+  if (reloading) { reloadAgain = true; return reloading; }
+  reloading = reloadAll().finally(() => { reloading = null; });
+  await reloading;
+  if (reloadAgain) { reloadAgain = false; return refresh(); }
+}
+
+async function reloadAll() {
+  // The open section is drawn from its own snapshot, fetched when the section
+  // was opened and never again. Reloading only `S` therefore redrew the same
+  // stale page: after a write, a review or a whole fix run, the body text, the
+  // outstanding list, the findings and the signature were all the ones from
+  // before the run, and the only way to see what had actually happened was to
+  // click the section a second time. The rail updated, which made it worse:
+  // the marks moved and the page under them did not.
+  //
+  // Not while there are unsaved edits. The snapshot holds what is on disk, and
+  // putting that back into the textarea would throw away what the person is
+  // typing. The rail still reloads; the editor is left alone until it is saved.
+  const editing = view === 'section' && dirty;
+  const [state, sec] = await Promise.all([
+    api('/api/state'),
+    view === 'section' && currentId && !editing
+      ? api('/api/section/' + encodeURIComponent(currentId)).catch(() => null)
+      : null,
+  ]);
+  S = state;
+  if (sec) window._sec = sec;
   $('#profile').innerHTML = S.profiles
     .map(p => `<option ${p === S.profile ? 'selected' : ''}>${esc(p)}</option>`).join('');
   // The application is Verba and it is always Verba. What changes is which
@@ -224,6 +273,9 @@ async function refresh() {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); documentPicker(); }
   };
   drawSteps(); drawNav(); drawTree();
+  // Redrawing the section view would rebuild the textarea from the snapshot and
+  // lose whatever is half-written in it. The rail above is already current.
+  if (editing) return;
   render();
 }
 
@@ -568,40 +620,56 @@ function nextStep() {
   // system already knows how to clear, and asking a person to walk a list and
   // press the same button on each is friction with nothing on the other side
   // of it. What genuinely needs a decision is handed back afterwards.
+  // Every branch below offers the same action, because there is only one run
+  // and it starts by photographing the whole system. What changes between them
+  // is what the run will find to do, which is worth saying, and not which
+  // button to press, which is not a decision anyone was in a position to make.
   if (s.error)
     return { tone: 'bad', what: `${s.error} thing${s.error > 1 ? 's' : ''} to fix`,
-             why: 'These stop the document being built. Most of them clear themselves.',
-             cta: 'Fix what can be fixed', go: fixEverything, at: 'findings',
+             why: 'These stop the document being built. The run clears what it can.',
+             cta: 'Run everything', go: runEverything, at: 'findings',
              also: ['See them', () => setView('findings')] };
   if (s.drift_items)
     return { tone: 'warn',
              what: `${s.drift_items} change${s.drift_items > 1 ? 's' : ''} in the live system`,
-             why: 'The product moved. The mechanical ones apply on their own.',
-             cta: 'Apply what can be applied', go: fixEverything, at: 'queue',
+             why: 'The product moved. The run applies the mechanical ones itself.',
+             cta: 'Run everything', go: runEverything, at: 'queue',
              also: ['See them', () => setView('queue')] };
   if (!S.capture || !S.capture.run)
     return { tone: 'go', what: 'Nothing has been photographed yet',
-             why: 'A crawl signs in, pictures every screen and reads its labels.',
-             cta: 'Capture the live system', at: 'capture',
-             go: () => runJob('/api/capture', {}, 'capture') };
+             why: 'The run signs in, pictures every screen, then writes from what it saw.',
+             cta: 'Run everything', go: runEverything, at: 'capture' };
   if (s.stale)
     return { tone: 'warn', what: `${s.stale} section${s.stale > 1 ? 's' : ''} not checked lately`,
-             why: 'Re-crawl to confirm they still match the product.',
-             cta: 'Capture the live system', at: 'capture',
-             go: () => runJob('/api/capture', {}, 'capture') };
+             why: 'The run re-photographs everything and reconciles what moved.',
+             cta: 'Run everything', go: runEverything, at: 'capture' };
   return { tone: 'ok', what: 'The document matches the system and breaks no rules',
            why: 'Nothing is outstanding. This is the moment to cut a version.',
            cta: 'Publish', go: () => setView('publish'), at: 'publish' };
 }
 
-/* Everything the system can settle, in one press.
+/* Everything, in one press. The only run this interface offers.
 
-   It applies the mechanical differences, adopts the fresh screenshots, fills
-   the descriptions the evidence can answer and tidies the writing, measuring
-   the rules after each step and putting back anything that made the document
-   worse. Then it says what is left and why it is a person's call. */
-function fixEverything() {
-  runJob('/api/fix', {}, 'fix what can be fixed');
+   It photographs every screen, works through anything you wrote down, fills the
+   sections nobody has written, applies the differences the live system shows,
+   adopts and checks the pictures, reads every section against what the crawl
+   saw, rewrites what the rules object to, and goes round again until a round
+   changes nothing. Then it says what is left and why it is a person's call.
+
+   There were two of these, and the difference between them was one flag. This
+   one crawled every screen; the other let a survey guess which screens were
+   worth crawling, and when the survey guessed none it printed "the last crawl
+   still answers everything" and never looked. So the choice on offer was "go
+   and look, or guess whether looking is worth it", which is not a question
+   anyone can answer, because answering it is what the looking is for. The
+   engine already knew: the comment on /api/auto records that the guessing path
+   was the bug. It was still the primary button on the page.
+
+   The guessing path is not gone, it is just no longer something you can pick by
+   accident: the loop still crawls selectively from the command line, and still
+   falls back to the last capture when the crawl cannot run. */
+function runEverything() {
+  runJob('/api/auto', { crawl: true }, 'run everything');
 }
 
 function nextStepBar() {
@@ -983,10 +1051,11 @@ async function drawFindings(m) {
   // not need reading one item at a time.
   if (d.findings.length) {
     const bar = el('div', 'row'); bar.style.margin = '14px 0';
-    const go = el('button', 'act primary', icon('sparkle') + 'Fix what can be fixed');
-    go.title = 'Applies the mechanical changes, adopts fresh pictures, tidies the ' +
-               'writing, and puts back anything that made the document worse.';
-    go.onclick = fixEverything;
+    const go = el('button', 'act primary', icon('sparkle') + 'Run everything');
+    go.title = 'Photographs every screen, fills what is unwritten, applies what ' +
+               'moved, adopts and checks the pictures, rewrites what the rules ' +
+               'object to, and repeats until a round changes nothing.';
+    go.onclick = runEverything;
     bar.append(go);
     m.append(bar);
   }
@@ -1006,9 +1075,9 @@ async function drawFindings(m) {
   // note box, a second fixer, and two more buttons. Each of them does something
   // the primary action already does or does not need doing at all, and every
   // one of them was between a person and the thing they came here to look at.
-  // "Fix what can be fixed" runs the writing fixer, the sweep and the re-check
-  // as part of its own loop, so offering them again alongside it is offering
-  // the same work three times under different names.
+  // The one run already does the writing fixer, the sweep and the re-check
+  // inside its own loop, so offering them again alongside it is offering the
+  // same work three times under different names.
 
   const LEVEL = { error: 'err', warning: 'warn', info: '' };
   ['error', 'warning', 'info'].forEach(level => {
@@ -1052,8 +1121,8 @@ async function drawFindings(m) {
   // of them is the thing to reach for first. This page used to open with all of
   // them: a panel of four zeros saying no crawl would tell us anything, a note
   // box, a second fixer and two more buttons, every one of them between a
-  // person and the list they came here to read. "Fix what can be fixed" already
-  // runs the writing fixer, the sweep and the re-check inside its own loop.
+  // person and the list they came here to read. The one run already does the
+  // writing fixer, the sweep and the re-check inside its own loop.
   const more = el('details', 'advanced');
   more.append(el('summary', null, 'Other ways to work at this'));
   const inner = el('div', 'pad');
@@ -1153,9 +1222,9 @@ async function drawNotes(m) {
       toast(r.message); drawFindings(holder());
     } catch (e) { toast(e.message, true); }
   };
-  const run = el('button', 'act', icon('play') + 'Run now');
+  const run = el('button', 'act', icon('play') + 'Run everything');
   run.title = 'Deal with these, and everything else outstanding';
-  run.onclick = () => runJob('/api/auto', { rounds: 3, crawl: true }, 'run everything');
+  run.onclick = runEverything;
   row.append(add, run);
   p.append(row);
 
@@ -2684,7 +2753,10 @@ async function previewDriftChange(change, sectionTitle) {
   if (change.change === 'image') return previewImageChange(change, sectionTitle);
   let r;
   try {
-    r = await api('/api/drift/preview', { method: 'POST', json: { change } });
+    // A POST because the change it is asked about does not fit in a URL, but it
+    // writes nothing: it works out what the change would do and says so.
+    r = await api('/api/drift/preview',
+                  { method: 'POST', json: { change }, reads: true });
   } catch (e) { return toast(e.message, true); }
   reviewChange({
     title: `${sectionTitle || change.section}`,
