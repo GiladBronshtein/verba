@@ -1,0 +1,26 @@
+{
+ "id": "e001",
+ "category": "Film & Animation",
+ "audience": "Made for kids",
+ "default_language": "en",
+ "video_language": "zxx (no linguistic content)",
+ "tags": ["Piloo", "wordless cartoon", "cartoon without words", "no dialogue cartoon", "elephant cartoon", "calm cartoon for toddlers", "preschool", "moon", "bedtime cartoon"],
+ "playlists": ["Piloo - all episodes", "Piloo at night"],
+ "localizations": {
+  "en": {"title": "Piloo and the Moon 🌙 Wordless Cartoon for Kids | Piloo Ep. 1", "description": "Piloo the little elephant wants to touch the moon. Stretching, jumping and a tower of blocks do not work, so Piloo stops, thinks, and finds a new way.\n\nPiloo is a calm cartoon with no words, for children aged 2 to 5, anywhere in the world."},
+  "es": {"title": "Piloo y la Luna 🌙 Dibujos sin palabras para niños | Piloo Ep. 1", "description": "El pequeño elefante Piloo quiere tocar la luna. Estirarse, saltar y una torre de bloques no funcionan, así que Piloo se detiene, piensa y encuentra otra manera.\n\nPiloo es una serie tranquila y sin palabras, para niños de 2 a 5 años de todo el mundo."},
+  "pt": {"title": "Piloo e a Lua 🌙 Desenho sem palavras para crianças | Piloo Ep. 1", "description": "O pequeno elefante Piloo quer tocar na lua. Esticar-se, saltar e uma torre de blocos não resultam, por isso Piloo para, pensa e descobre outra maneira.\n\nPiloo é um desenho calmo e sem palavras, para crianças dos 2 aos 5 anos, em qualquer lugar do mundo."},
+  "fr": {"title": "Piloo et la Lune 🌙 Dessin animé sans paroles pour enfants | Piloo Ép. 1", "description": "Le petit éléphant Piloo veut toucher la lune. S'étirer, sauter, empiler des cubes : rien ne marche. Alors Piloo s'arrête, réfléchit et trouve une autre façon.\n\nPiloo est un dessin animé calme et sans paroles, pour les enfants de 2 à 5 ans du monde entier."},
+  "de": {"title": "Piloo und der Mond 🌙 Zeichentrick ohne Worte für Kinder | Piloo Folge 1", "description": "Der kleine Elefant Piloo möchte den Mond berühren. Strecken, Springen und ein Turm aus Klötzen helfen nicht. Also hält Piloo inne, denkt nach und findet einen neuen Weg.\n\nPiloo ist eine ruhige Serie ganz ohne Worte, für Kinder von 2 bis 5 Jahren auf der ganzen Welt."},
+  "it": {"title": "Piloo e la Luna 🌙 Cartone senza parole per bambini | Piloo Ep. 1", "description": "Il piccolo elefante Piloo vuole toccare la luna. Allungarsi, saltare e una torre di cubi non bastano, così Piloo si ferma, pensa e trova un altro modo.\n\nPiloo è un cartone tranquillo e senza parole, per bambini dai 2 ai 5 anni di tutto il mondo."},
+  "ru": {"title": "Пилу и Луна 🌙 Мультфильм без слов для малышей | Piloo, серия 1", "description": "Слонёнок Пилу хочет дотронуться до луны. Он тянется, прыгает, строит башню из кубиков, но ничего не выходит. Тогда Пилу останавливается, думает и находит другой способ.\n\nPiloo — спокойный мультфильм без слов для детей от 2 до 5 лет из любой страны."},
+  "ar": {"title": "بيلو والقمر 🌙 كرتون بدون كلام للأطفال | Piloo الحلقة 1", "description": "الفيل الصغير بيلو يريد أن يلمس القمر. يحاول أن يتمدد ويقفز ويبني برجًا من المكعبات، لكن ذلك لا ينجح. فيتوقف بيلو ويفكر ويجد طريقة جديدة.\n\nبيلو كرتون هادئ بدون كلام، للأطفال من عمر سنتين إلى خمس سنوات في كل أنحاء العالم."},
+  "hi": {"title": "पीलू और चाँद 🌙 बच्चों के लिए बिना शब्दों का कार्टून | Piloo एपिसोड 1", "description": "नन्हा हाथी पीलू चाँद को छूना चाहता है। खिंचना, कूदना और ब्लॉकों की मीनार, कुछ काम नहीं आता। तब पीलू रुकता है, सोचता है और एक नया तरीका ढूँढता है।\n\nपीलू 2 से 5 साल के बच्चों के लिए एक शांत, बिना शब्दों का कार्टून है।"},
+  "id": {"title": "Piloo dan Bulan 🌙 Kartun tanpa kata untuk anak | Piloo Ep. 1", "description": "Piloo si gajah kecil ingin menyentuh bulan. Meregang, melompat, dan menumpuk balok tidak berhasil. Jadi Piloo berhenti, berpikir, dan menemukan cara baru.\n\nPiloo adalah kartun tenang tanpa kata untuk anak usia 2 sampai 5 tahun di seluruh dunia."},
+  "ja": {"title": "ピルーとおつきさま 🌙 ことばのないアニメ | Piloo 第1話", "description": "ちいさなゾウのピルーは、おつきさまにさわりたい。せのびしても、ジャンプしても、つみきをつんでも、とどきません。そこでピルーはたちどまって、かんがえて、あたらしいやりかたをみつけます。\n\nPilooは、2さいから5さいのこどものための、ことばのない、おだやかなアニメです。"},
+  "ko": {"title": "필루와 달님 🌙 말 없는 어린이 애니메이션 | Piloo 1화", "description": "아기 코끼리 필루는 달님을 만지고 싶어요. 쭉 뻗어 보고, 뛰어 보고, 블록을 쌓아 봐도 닿지 않아요. 그래서 필루는 멈춰서 생각하고, 새로운 방법을 찾아냅니다.\n\nPiloo는 2세부터 5세 어린이를 위한, 말이 없는 차분한 애니메이션입니다."},
+  "tr": {"title": "Piloo ve Ay 🌙 Çocuklar için sözsüz çizgi film | Piloo 1. Bölüm", "description": "Küçük fil Piloo aya dokunmak istiyor. Uzanmak, zıplamak ve bloklardan kule yapmak işe yaramıyor. Piloo duruyor, düşünüyor ve yeni bir yol buluyor.\n\nPiloo, 2-5 yaş arası çocuklar için sakin ve sözsüz bir çizgi filmdir."},
+  "he": {"title": "פילו והירח 🌙 סרטון מצויר בלי מילים לילדים | Piloo פרק 1", "description": "הפילון פילו רוצה לגעת בירח. להתמתח, לקפוץ ולבנות מגדל קוביות לא עוזר. אז פילו עוצר, חושב ומוצא דרך חדשה.\n\nפילו היא סדרה רגועה בלי מילים, לילדים בני 2 עד 5 בכל העולם."},
+  "zh-Hans": {"title": "皮卢和月亮 🌙 没有对白的儿童动画 | Piloo 第1集", "description": "小象皮卢想摸一摸月亮。伸长身子、跳起来、搭积木塔，都够不着。于是皮卢停下来，想一想，找到了一个新办法。\n\nPiloo 是一部安静、没有对白的动画片，适合世界各地 2 到 5 岁的孩子。"}
+ }
+}

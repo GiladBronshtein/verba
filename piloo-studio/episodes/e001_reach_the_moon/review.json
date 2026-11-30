@@ -1,0 +1,17 @@
+{
+ "_how": "A person fills this in after watching the whole final video with sound, start to finish. true means checked and fine. tools/piloo.py package refuses to run until every check is true and both fields below are filled.",
+ "reviewed_by": "",
+ "watched_full_video_date": "",
+ "checks": {
+  "watched every second with sound on": false,
+  "nothing scary, sad without comfort, or unsafe to copy (climbing, water, heights end softly)": false,
+  "no flashing, no fast cuts, no sudden loud sound": false,
+  "no words, letters or numbers on screen except the Piloo logo": false,
+  "Piloo looks and moves like Piloo in every shot (compare with brand/assets/model-sheet.png)": false,
+  "the story is clear with the sound off": false,
+  "the story is not a copy of an existing book, film or show": false,
+  "thumbnail shows a real moment from the episode": false,
+  "titles and descriptions in metadata.json were read by a person": false
+ },
+ "notes": ""
+}

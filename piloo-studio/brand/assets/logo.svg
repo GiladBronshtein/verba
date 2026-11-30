@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 402 180" role="img" aria-label="Piloo">
+  <!-- Flat Piloo wordmark. Same geometry as studio/logo.py: strokes and rings, no font. -->
+  <g fill="none" stroke="#7F9BF7" stroke-width="23" stroke-linecap="round">
+    <line x1="23.5" y1="19" x2="23.5" y2="161"/>
+    <circle cx="59.5" cy="55" r="36"/>
+    <line x1="133" y1="85" x2="133" y2="161"/>
+    <line x1="176" y1="19" x2="176" y2="161"/>
+    <circle cx="243.5" cy="123" r="36"/>
+    <circle cx="342.5" cy="123" r="36"/>
+  </g>
+  <circle cx="133" cy="45" r="14.5" fill="#FF7B69"/>
+  <circle cx="243.5" cy="123" r="24.5" fill="#FFC83A"/>
+  <circle cx="342.5" cy="123" r="24.5" fill="#FFC83A"/>
+</svg>

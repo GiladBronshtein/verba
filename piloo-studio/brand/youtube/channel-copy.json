@@ -1,0 +1,19 @@
+{
+ "name": "Piloo",
+ "handle_options": ["@piloo", "@pilooshow", "@hellopiloo", "@pilootv"],
+ "tagline": "Little elephant. Big tries.",
+ "keywords": "Piloo, wordless cartoon, cartoon without words, no dialogue, calm cartoon, toddlers, preschool, elephant, kids animation",
+ "country": "set to the country you live in",
+ "description": {
+  "en": "Piloo is a little elephant who lives on a round hill. In every episode Piloo wants something, tries, fails, stops to think, and finds a new way.\n\nThere are no words, so every child can watch, in any country. The pace is calm, the colours are soft, and nothing is sold.\n\nFor children aged 2 to 5. A new episode every week.\n\nHow Piloo is made: the stories are written and every episode is watched and approved by a person. The animation and sound are built on a computer with the help of AI tools.",
+  "es": "Piloo es un pequeño elefante que vive en una colina redonda. En cada episodio Piloo quiere algo, lo intenta, falla, se detiene a pensar y encuentra otra manera.\n\nNo hay palabras: cualquier niño puede verlo, en cualquier país. El ritmo es tranquilo y no se vende nada.\n\nPara niños de 2 a 5 años. Un episodio nuevo cada semana.\n\nCómo se hace Piloo: una persona escribe las historias y ve y aprueba cada episodio. La animación y el sonido se crean por ordenador con ayuda de herramientas de IA.",
+  "he": "פילו הוא פילון קטן שגר על גבעה עגולה. בכל פרק פילו רוצה משהו, מנסה, לא מצליח, עוצר לחשוב ומוצא דרך חדשה.\n\nאין מילים, אז כל ילד יכול לצפות, בכל מדינה. הקצב רגוע ואין שום מכירה.\n\nלילדים בני 2 עד 5. פרק חדש כל שבוע.\n\nאיך פילו נוצר: אדם כותב את הסיפורים, צופה בכל פרק ומאשר אותו. האנימציה והסאונד נבנים במחשב בעזרת כלי בינה מלאכותית."
+ },
+ "playlists": [
+  {"title": "Piloo - all episodes", "rule": "every episode, oldest first"},
+  {"title": "Piloo at night", "rule": "episodes with time = night or dusk: the bedtime list"},
+  {"title": "Piloo and friends", "rule": "skill = helping a friend, sharing, asking for help, taking turns"},
+  {"title": "Piloo tries again", "rule": "skill = persistence, patience, trying a new way"},
+  {"title": "Piloo - 20 minutes", "rule": "compilations, five episodes each"}
+ ]
+}

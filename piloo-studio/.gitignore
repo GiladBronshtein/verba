@@ -1,0 +1,5 @@
+# renders are rebuilt from code; only brand assets are kept in git
+episodes/*/out/
+__pycache__/
+*.pyc
+*.blend1
