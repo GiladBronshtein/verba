@@ -222,7 +222,7 @@ def cmd_assemble(args):
     if os.path.exists(wav):
         if only:
             cmd += ["-ss", str(parts[0][1]["start"])]
-        cmd += ["-i", wav, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-shortest"]
+        cmd += ["-i", wav, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-shortest"]
     cmd += ["-vf", f"fps={style.DELIVERY_FPS},format=yuv420p", "-c:v", "libx264", "-crf", "16",
             "-preset", "slow", "-movflags", "+faststart", video]
     subprocess.run(cmd, check=True)

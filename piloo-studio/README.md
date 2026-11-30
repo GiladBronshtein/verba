@@ -10,7 +10,11 @@ the show again each time.
 
 | Folder | What it is |
 |---|---|
+| `PLAN.md` | The roadmap: decisions, phases, costs, risks. **Start here.** |
+| `bible/requirements.md` | The owner's brief: everything that was asked for, in one place. |
 | `.claude/skills/piloo-episode/` | The skill. Tell Claude "make the next Piloo episode" and it follows this. |
+| `.claude/skills/piloo-rebuild/` | The skill for a more capable model to redesign everything once (character, logo, channel art, engine). |
+| `docs/` | Quality rubric, model readiness test, measurements, upgrade path. |
 | `bible/` | The show's rules: series bible, story rules, style guide, sound guide, safety and policy, research evidence. |
 | `studio/` | The engine (Python for Blender): the palette, Piloo's model and acting verbs, the hill, props, cameras, sound and music synthesis. |
 | `episodes/` | One folder per episode, the registry of what has been made, a backlog of 30 unused ideas, a template. |
@@ -57,12 +61,16 @@ Measured on a 4-core cloud CPU with no graphics card, style 1.0: see
 CPU alone that is days; on a modern GPU expect hours. Preview quality is for
 checking, final quality for upload.
 
+Everything visual here is **version 1**, a worked example. The plan allows a
+more capable model to rebuild it once (`piloo-rebuild`), judged side by side
+against this version.
+
 ## State of things (be clear-eyed)
 
 - **Works and tested here:** the engine, lint, storyboard, brand renders,
   thumbnail, audio synthesis, video assembly, flash check. The pilot `e001`
-  is fully written (20 shots, 3:01), storyboarded, and a 31-second section
-  was rendered with sound at preview quality.
+  is fully written (20 shots, 3:01) and storyboarded, and a 5-second section
+  (the title shot) was rendered, mixed and assembled into a video with sound.
 - **Not done:** no full episode has been rendered at final quality. Nobody has
   listened to the audio; it was generated and measured only.
 - **Quality level:** a clean, simple clay-toy look. It is not studio feature
